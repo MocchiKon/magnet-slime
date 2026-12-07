@@ -1,0 +1,34 @@
+magnet-slime
+============
+
+magnet-slime is an unofficial fork of SlimeVR Server that uses the trackers' magnetometers on the
+server to remove heading (yaw) drift. It is not affiliated with or endorsed by SlimeVR B.V.
+
+Source code, releases and documentation: https://github.com/MocchiKon/magnet-slime
+Upstream SlimeVR Server: https://github.com/SlimeVR/SlimeVR-Server
+
+License
+-------
+
+Like SlimeVR Server, magnet-slime is distributed under the MIT License or the Apache License,
+Version 2.0, at your option. LICENSE-MIT and LICENSE-APACHE in this folder are SlimeVR's original,
+unmodified license files ("Copyright (c) 2020 Eiren Rain and SlimeVR Contributors"), as SlimeVR's
+README requires for software based on SlimeVR.
+
+SlimeVR is a trademark or a registered trademark of SlimeVR B.V. (see TRADEMARK.md). The name is
+used here only to describe what this software is based on and compatible with.
+
+Included third-party software
+-----------------------------
+
+- Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in the program folder.
+- Libraries of the server and the user interface: ThirdPartyNotices.txt in the program folder.
+- Eclipse Temurin Java runtime (jre folder): GNU GPL v2 with the Classpath Exception, see
+  jre\legal and jre\NOTICE.
+- OpenVR API (openvr_api.dll, used by SlimeVR-Bindings-Provider.exe): OpenVR-LICENSE.txt.
+
+The installer additionally installs, when selected: the SlimeVR OpenVR Driver into SteamVR (MIT or
+Apache-2.0, SlimeVR contributors), the Microsoft Visual C++ Redistributable (Microsoft's license)
+and USB serial drivers by Silicon Labs and WCH (their vendors' terms), the same files the official
+SlimeVR installer installs. The installer script is based on SlimeVR-Installer
+(https://github.com/SlimeVR/SlimeVR-Installer, MIT License, Copyright (c) 2021 SlimeVR).
