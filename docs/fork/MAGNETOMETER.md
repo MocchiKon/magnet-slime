@@ -372,6 +372,6 @@ firmware for any board:
 The trackers this was developed with run SlimeVR-Tracker-nRF 0.6.9 with a patch that adds
 `CONFIG_SENSOR_MAG_RAW_STREAM`: the QMC6309 behind the ICM-45686's I2C master is read at the
 stream rate and sent raw in packet type 4, the fusion stays 6-axis and the device info reports the
-magnetometer as present but disabled. That patch lives in a separate firmware repository. Any
-firmware that follows the three rules in [What the tracker must send](#what-the-tracker-must-send)
-works.
+magnetometer as present but disabled. The patches, ready-built images and a flashing script with
+backup are in `tools/ibis/`; see [IBIS.md](IBIS.md). Any firmware that follows the three rules in
+[What the tracker must send](#what-the-tracker-must-send) works.
