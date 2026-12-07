@@ -68,8 +68,11 @@ table is needed, and the field's inclination (dip) comes out of the fit.
   new fit replaces it every 20 s only if it explains the samples clearly better (fit error under
   6.5 % and a 30 % smaller strength-and-inclination error). Replacements carry a heading offset
   that keeps the heading where the previous calibration had it.
-- **Guided** (API ready, no GUI yet): `TrackerMagnetometer.startGuidedCalibration()` starts from
-  scratch and finishes at 85 % coverage.
+- **Guided** (the tracker page's **Calibrate** button): `TrackerMagnetometer.startGuidedCalibration()`
+  starts from scratch and finishes at 85 % coverage, or gives up after 180 s of samples (the
+  automatic calibration then goes on with what was collected). It only starts while the fusion
+  runs for the tracker. Its outcome (succeeded, cancelled, timed out, interrupted by switching the
+  fusion off) is kept for the user interface.
 - Sanity limits: fit error under 15 %, soft-iron stretch under 2.5x, inclination under 85
   degrees (near the magnetic poles the horizontal field is too weak for a heading).
 - Stored per tracker in `devices.json` (`magCalibration`).
@@ -125,6 +128,9 @@ temperature. The heading correction applied to the tracker is the change of that
 | `tracker/behaviours/config.kt`, `config/devices.kt` | Calibration (`magCalibration`) and choice (`hostMagEnabled`) persisted per tracker |
 | `tracker/behaviours/stay-aligned.kt` | Stay Aligned skips a tracker once the magnetometer actually holds its heading |
 | `solarxr/rpc/mag.kt` | The per-tracker magnetometer toggle sets the tracker's choice for HID trackers; the global one works through the mirrored setting |
+| `tracker/magnetometer-commands.kt` | Start, cancel and clear a calibration; each publishes the new status into the tracker state at once |
+| `magnetometer/` (`channel.kt`, `messages.kt`) | The JSON side channel of the user interface, see [User interface](#user-interface) |
+| `config/settings.kt` | `trackersConfig.magSensitivity` (default 0.5), applied live to every tracker by `tracker/behaviours/magnetometer.kt` |
 
 Because the correction is applied where the rotation enters the server, resets, mounting,
 acceleration, the skeleton and every output see a heading that does not drift. Nothing else had
@@ -132,20 +138,22 @@ to change.
 
 ## Using it
 
-1. In the SlimeVR GUI, tracker settings, group **Magnetometer**: **Use magnetometer on all IMU
-   trackers that support it** must be on. This fork turns it on by default for new settings files;
-   files written before keep their stored value. Every tracker that streams raw samples gets the fusion;
-   each tracker's page has its own **Allow magnetometer** toggle (on by default). With the global
-   setting off, no tracker is fused, whatever its own toggle says.
-2. Calibrate each tracker once: away from the PC, speakers and metal furniture, turn it slowly in
-   every direction (upside down, on each side, figure eights) for 30 to 60 s. The server log says
-   when it is calibrated. Wearing the trackers also calibrates them over time.
-3. Do your usual full reset. From then on the heading holds; resets are only needed for mounting.
+1. Install the fork's server jar and GUI (README, "Using it"), or run your own build.
+2. Settings > Trackers, group **Magnetometer**: **Use magnetometer on all IMU trackers that support
+   it** must be on. This fork turns it on by default for new settings files; files written before
+   keep their stored value. Every tracker that streams raw samples gets the fusion; each tracker's
+   page has its own **Allow magnetometer** toggle (on by default). With the global setting off, no
+   tracker is fused, whatever its own toggle says.
+3. Calibrate each tracker once: open it from the home page, **Magnetometer** section,
+   **Calibrate**, then away from the PC, speakers and metal furniture turn it slowly in every
+   direction (upside down, on each side, figure eights) until the bar is full, about a minute. The
+   sphere shows which orientations still need samples: bring each dot to the top, under the arrow.
+   Wearing the trackers also calibrates them over time.
+4. Do your usual full reset. From then on the heading holds; resets are only needed for mounting.
 
-The tracker page shows **Magnetometer: Enabled** while the server fuses it. The detailed state
-(collecting, calibrated, locked, disturbed) is only in the server log for now:
-`%AppData%\dev.slimevr.SlimeVR\logs\slimevr-server_*.log`, lines starting with
-`Magnetometer of`.
+The home page shows each tracker's magnetometer state next to its status (see
+[User interface](#user-interface)). The server log has the same story in more detail:
+`%AppData%\dev.slimevr.SlimeVR\logs\slimevr-server_*.log`, lines starting with `Magnetometer of`.
 
 ## Performance
 
@@ -181,8 +189,9 @@ not grow, but the magnetometer reads and the magnetometer itself draw current (e
 - **First calibration takes orientation variety.** A tracker worn on a leg only sees a few
   orientations: turn it in hand once, or the automatic calibration may take a long time.
 - **Near the magnetic poles** (inclination over 85 degrees) calibration is refused.
-- **No GUI for the details yet**: calibration progress, lock state and a calibrate button need a
-  SolarXR protocol extension and GUI work (planned).
+- **The user interface needs this fork's GUI and server together.** The GUI of an official
+  release shows none of it (the toggles still work); this fork's GUI with an official server shows
+  what it showed before.
 - **The magnetometer toggle cannot switch the tracker's own magnetometer over HID.** For
   trackers that fuse it themselves, the toggle answers with the current state.
 - If a tracker's magnetometer is not found at a cold start, the tracker reports none and the
@@ -190,9 +199,94 @@ not grow, but the magnetometer reads and the magnetometer itself draw current (e
 
 ## Tuning
 
-`MagHeadingSettings` (in `heading-filter.kt`) holds every constant with a comment. They are not
-exposed in the GUI. `sensitivity` (0 tolerant, 1 strict, default 0.5) is the one most likely to be
-worth exposing.
+`MagHeadingSettings` (in `heading-filter.kt`) holds every constant with a comment. Only
+`sensitivity` (0 tolerant, 1 strict, default 0.5) is exposed: Settings > Trackers > Magnetometer >
+**Anti-disturbance sensitivity**, stored as `trackersConfig.magSensitivity` in the settings file and
+applied to every tracker at once (the filters keep their state). Higher rejects smaller
+disturbances: field strength tolerance 35 % at 0 down to 8 % at 1, inclination 16 to 4 degrees,
+heading 25 to 6 degrees.
+
+## User interface
+
+Modelled on Slime Motion Tracker's overlay. GUI code: `gui/app/src/hooks/magnetometer.ts` (the
+channel client) and `gui/app/src/components/magnetometer/`.
+
+- **Home page** (cards and table): next to each IMU tracker's status, a compass and the
+  magnetometer state: **None** (no magnetometer), **Off** (off for the tracker or globally),
+  **On tracker** (the tracker fuses it itself, for example BNO08x), **Waiting** (no samples yet),
+  **Not calibrated** with the orientation coverage, **Calibrating** with the progress,
+  **Acquiring** (calibrated, waiting for a clean field), **OK** (green: the magnetometer holds the
+  heading) and **Disturbed** (orange: the heading follows the gyro and the learnt drift). Greyed out
+  while the tracker is disconnected.
+- **Tracker page**, first section **Magnetometer**: the state with an explanation, the tracker's
+  **Allow magnetometer** toggle and, for trackers the server fuses, the calibration (fit error,
+  inclination), the learnt drift, the heading correction applied now and the field of the last
+  sample (strength relative to the calibration, inclination). **Calibrate** runs the guided
+  calibration: progress bar, orientations covered out of 26, samples, a sphere of the 26
+  orientation bins turned with the tracker (green: enough samples, purple: some, dim: none; the
+  ringed dot under the arrow is the one being filled), **Cancel**, and at the end **Calibration
+  saved** (with the fit error) or **Stopped**. **Clear calibration** asks first; the tracker
+  then collects samples from scratch, without a heading jump.
+- **Settings > Trackers > Magnetometer**: **Anti-disturbance sensitivity** (see [Tuning](#tuning)).
+
+### Side channel
+
+The SolarXR protocol has no messages for any of this, and extending it would mean forking the
+protocol repository and regenerating its bindings at every upstream update. So the server's
+SolarXR WebSocket server (Ktor, port 21110, `server/desktop/.../ipc/ws-server.kt`) also serves
+**`ws://localhost:21110/magnet-slime/magnetometer`**: JSON text frames, one object each, with a
+`type`. The GUI connects to it like to SolarXR, from the renderer, using the same `ip`/`port` URL
+parameters; the Electron app sets no content security policy, so this works in the packaged app
+as in development. Without the channel (an official server) the GUI retries less and less often
+(3 s doubling to 30 s) and shows nothing new.
+
+Server to GUI:
+
+```jsonc
+// Once, on connection
+{"type": "hello", "protocol": 1, "binDirections": [[x, y, z], ... 26], "binTarget": 3,
+ "binCapacity": 20, "guidedCoverage": 0.85, "guidedTimeout": 180, "defaultSensitivity": 0.5}
+
+// When anything changed (checked every 250 ms, every 100 ms while a tracker is subscribed),
+// and every 2 s anyway
+{"type": "status", "globalEnabled": true, "sensitivity": 0.5, "trackers": [
+  {"trackerId": 3, "deviceId": 2,           // SolarXR ids, as in the data feed
+   "state": "LOCKED",                        // NONE OFF ON_TRACKER WAITING UNCALIBRATED CALIBRATING ACQUIRING LOCKED DISTURBED
+   "offReason": null,                        // GLOBAL or TRACKER when OFF
+   "serverFused": true, "allowed": true,     // raw-streaming firmware; the tracker's own toggle
+   "coverage": 0.62, "calibrationProgress": 0.73,
+   "guided": "NONE",                         // NONE RUNNING SUCCEEDED CANCELLED TIMED_OUT INTERRUPTED
+   "guidedElapsed": 0.0,
+   "calibration": {"residual": 0.041, "dipDeg": 66.2, "headingOffsetDeg": 0.0},   // or null
+   "headingCorrectionDeg": -12.4, "driftDegPerMin": 0.85,
+   "fieldStrength": 1.01, "fieldDipDeg": 65.8,
+   "detail": {"bins": [0, 3, ...26], "samples": 213, "up": [x, y, z]}  // subscribed trackers only
+  }]}
+
+// Answer to a command
+{"type": "result", "id": 7, "command": "start-calibration", "trackerId": 3, "ok": false,
+ "error": "NOT_RUNNING"}
+```
+
+Trackers listed: IMU trackers and any tracker with a magnetometer. Ratios are 0..1, angles in
+degrees; fields that do not apply are `null`. `up` is the direction of "up" in the tracker's
+sensor frame, the same frame as `binDirections`.
+
+GUI to server (`id` is optional and echoed in the result):
+
+```jsonc
+{"type": "subscribe", "trackerIds": [3]}                  // detail for these trackers (no answer)
+{"type": "start-calibration", "trackerId": 3, "id": 7}
+{"type": "cancel-calibration", "trackerId": 3, "id": 8}
+{"type": "clear-calibration", "trackerId": 3, "id": 9}    // also removes it from devices.json
+{"type": "set-sensitivity", "value": 0.6, "id": 10}       // 0..1, stored in the settings
+```
+
+Errors: `NOT_SERVER_FUSED` (the tracker does not stream raw samples), `NOT_RUNNING` (the fusion is
+off for it), `NOT_CALIBRATING` (cancel without a calibration running), `UNKNOWN_TRACKER`,
+`BAD_REQUEST`. A new status follows every command at once. The channel is as open as the SolarXR
+port itself (any local program can use both). Server code: `server/core/.../magnetometer/`; the
+Android server does not serve it.
 
 ## Testing
 
@@ -201,8 +295,13 @@ and scaled, hard and soft iron, noise):
 `server/core/src/test/java/dev/slimevr/tracker/magnetometer/`.
 
 ```
-./gradlew :server:core:jvmTest --tests "dev.slimevr.tracker.magnetometer.*"
+./gradlew :server:core:jvmTest --tests "dev.slimevr.tracker.magnetometer.*" --tests "dev.slimevr.magnetometer.*"
 ```
+
+`MagnetometerControlTest` covers the live sensitivity change and the guided calibration
+(complete, cancel, time out, interrupted), `MagnetometerChannelTest` the channel: the status of
+every kind of tracker, the commands and their errors, that a cleared calibration leaves
+`devices.json`, and that the sensitivity reaches every tracker's fusion.
 
 On real trackers:
 

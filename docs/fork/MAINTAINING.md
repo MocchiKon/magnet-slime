@@ -30,7 +30,8 @@ from the repository root (JDK 25 required):
 ./gradlew spotlessCheck :server:core:jvmTest :server:desktop:shadowJar
 ```
 
-The GUI changes are rebuilt as described in [MAGNETOMETER.md](MAGNETOMETER.md). Publish with
+The GUI is checked as CI does (`pnpm i && pnpm run lint`) and built with the server by
+`tools\build-fork.ps1` (see [Building on Windows](#building-on-windows)). Publish with
 `git push --force-with-lease origin magnet-slime` (a rebase rewrites the branch).
 
 If upstream restructured the code so much that a rebase is hopeless, re-apply the changes by hand:
@@ -44,7 +45,16 @@ New files (no conflicts expected):
   on the bundled `ktmath` `Quaternion`/`Vector3` and kotlinx-serialization.
 - `server/core/src/main/java/dev/slimevr/tracker/imu-sample.kt`: `Tracker.dispatchImuSample`.
 - `server/core/src/main/java/dev/slimevr/tracker/behaviours/magnetometer.kt`
-- Tests in `server/core/src/test/java/dev/slimevr/tracker/` (`magnetometer/`, `HostMagStatusTest.kt`).
+- `server/core/src/main/java/dev/slimevr/tracker/magnetometer-commands.kt`: start, cancel and
+  clear a calibration from the user interface.
+- `server/core/src/main/java/dev/slimevr/magnetometer/`: the user interface's JSON side channel
+  (instead of a SolarXR protocol extension, which would need a fork of the protocol repository).
+- Tests in `server/core/src/test/java/dev/slimevr/tracker/` (`magnetometer/`, `HostMagStatusTest.kt`)
+  and `server/core/src/test/java/dev/slimevr/magnetometer/`.
+- GUI: `gui/app/src/hooks/magnetometer.ts` (the channel client), `gui/app/src/components/magnetometer/`,
+  `gui/app/src/components/commons/icon/CompassIcon.tsx`,
+  `gui/app/src/components/settings/pages/components/MagnetometerSensitivitySetting.tsx`.
+- `tools/build-fork.ps1`, `tools/install-fork.ps1`.
 
 Hooks in upstream files (where conflicts can happen):
 
@@ -58,7 +68,15 @@ Hooks in upstream files (where conflicts can happen):
 | `tracker/behaviours/stay-aligned.kt` | Skip uses `headingFromMagnetometer` instead of `magStatus == ENABLED` | Any drift-correction feature should skip trackers whose heading the magnetometer holds |
 | `solarxr/rpc/mag.kt` | Per-tracker toggle of a raw-streaming tracker (HID or UDP) sets its choice, the request answers with it; the global toggle skips them (they follow the setting) | Wherever the toggles are handled |
 | `udp/packets.kt`, `udp/behaviours.kt` | Packet 210 (`RawMagnetometer`); UDP rotations go through `dispatchImuSample`; `syncMagStatus` leaves raw-streaming trackers alone | Wherever UDP packets are parsed and dispatched |
-| `config/settings.kt` | `globalMagEnabled` defaults to true | Drop or keep, it is a one-line policy |
+| `config/settings.kt` | `globalMagEnabled` defaults to true; `magSensitivity` (default 0.5) | The sensitivity belongs next to the global magnetometer setting |
+| `tracker/reducer.kt` (again) | `SetHostMagStatus` drops a status with an older `revision` | Keep: commands and the tracker's input publish statuses from different threads |
+| `server/desktop/.../ipc/ws-server.kt` | `webSocket(MAGNETOMETER_CHANNEL_PATH)` route next to the SolarXR one | Wherever the server's WebSocket routes are, same port as SolarXR |
+| `gui/app/src/App.tsx` | `MagnetometerChannel` mounted next to `Preload` | Anywhere inside the WebSocket API provider |
+| `gui/app/src/components/tracker/TrackerCard.tsx`, `TrackersTable.tsx` | `MagnetometerIndicator` next to `TrackerStatus` | Wherever the home page shows a tracker's status |
+| `gui/app/src/components/tracker/TrackerSettings.tsx` | `TrackerMagnetometerSection` first in the settings column; the old per-tracker toggle moved into it | First section of the tracker page |
+| `gui/app/src/components/settings/pages/components/MagnetometerToggleSetting.tsx` | `embedded` variant (the toggle without its title) | Keep the toggle's RPC logic in one place |
+| `gui/app/src/components/settings/pages/TrackersSettings.tsx` | `magSensitivity` row in the Magnetometer group | Next to the global magnetometer toggle |
+| `gui/app/public/i18n/en/translation.ftl` | `magnetometer-state-*`, `tracker-settings-magnetometer*`, `settings-general-tracker_mechanics-mag_sensitivity*` | English only; other languages fall back to it |
 
 The invariant to keep: **the heading correction is applied once, where the tracker's own rotation
 enters the server**, and everything downstream (resets, refresh of the rotation from the stored
@@ -70,11 +88,27 @@ rotation.
 
 - JDK 25 (Temurin) is required by the build (the desktop module uses the Java 22+ FFM API).
 - `./gradlew :server:desktop:shadowJar` writes `server/desktop/build/libs/slimevr.jar`.
-- To try it with an installed SlimeVR of the same release line: close SlimeVR, back up
-  `C:\Program Files (x86)\SlimeVR Server\slimevr.jar`, copy the new jar over it, start SlimeVR.
-  The GUI and the server must use the same SolarXR protocol revision (the `solarxr-protocol`
-  submodule): check that the installed release was built from a commit with the same submodule
-  pin. To undo, put the backed-up jar back.
+- `tools\build-fork.ps1` builds the jar and the GUI bundle into `build\magnet-slime-dist`
+  (with a `manifest.json` of SHA-256 hashes), running spotlessCheck, the server tests and the GUI
+  lint first (`-SkipChecks` skips them). pnpm (the version `package.json` names) is installed with
+  npm into the `tools` folder next to the checkout, and the pnpm store and the pnpm, npm and
+  Electron download caches stay there; Node.js must be installed, corepack is not used (Node 25+
+  no longer ships it).
+- The GUI bundle is the Electron app's `resources\app.asar` (main process, preload, renderer and
+  node modules) plus `resources\app.asar.unpacked`, packaged by electron-builder (`--dir`) with the
+  repository's configuration. It drops into an installation whose `SlimeVR.exe` is the same
+  Electron version: v22.0.0-rc.5 and this branch both use Electron 44.0.0, and the release's
+  executable does not enforce the archive's integrity (the `EnableEmbeddedAsarIntegrityValidation`
+  fuse is off; electron-builder only flips fuses when `electronFuses` is configured). When
+  upstream moves to another Electron, install the matching release first.
+- `tools\install-fork.ps1` (elevated, SlimeVR closed) installs the jar and the GUI bundle: it
+  checks that nothing runs from the installation, the Electron version and fuse, backs up what it
+  replaces once into the `backups` folder next to the checkout (`install-fork\backup.json`, never
+  overwritten), copies and verifies by hash. `-Restore` puts the backup back.
+- The GUI and the server must use the same SolarXR protocol revision (the `solarxr-protocol`
+  submodule): the GUI bundle is built from this checkout, so they do.
+- Builds made here have no Sentry DSN (upstream's CI sets them, or a repository-root `.env.local`):
+  neither the GUI nor the server built here sends error reports.
 - The tracker configuration this fork adds (`magCalibration` in
   `%AppData%\dev.slimevr.SlimeVR\devices.json`) is ignored by upstream builds, so switching back
   is safe.

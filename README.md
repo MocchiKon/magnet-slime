@@ -68,17 +68,36 @@ Trackers that do not stream raw samples behave exactly as upstream.
 
 ## Using it
 
-1. Build the server jar (below) and put it into your SlimeVR installation, or run your own build.
-2. Tracker settings, group **Magnetometer**: **Use magnetometer on all IMU trackers that support
+1. Build the server jar and the GUI, and install them into your SlimeVR installation (Windows,
+   SlimeVR closed):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\build-fork.ps1
+   # from an elevated PowerShell:
+   powershell -ExecutionPolicy Bypass -File tools\install-fork.ps1
+   ```
+
+   `build-fork.ps1` builds `slimevr.jar` and the GUI bundle (`resources\app.asar`) into
+   `build\magnet-slime-dist`, keeping pnpm and its caches in the `tools` folder next to the
+   checkout. `install-fork.ps1` refuses to run while SlimeVR runs, checks that the installation's
+   Electron matches the bundle, backs up what it replaces once into the `backups` folder next to
+   the checkout, installs, and verifies everything by hash. `install-fork.ps1 -Restore` puts the
+   backed-up files back. Only the jar and the GUI archive change: the installation's
+   `SlimeVR.exe` stays, so the release you install into must use the same Electron version (v22
+   releases from rc.5 on do).
+2. Settings > Trackers, group **Magnetometer**: **Use magnetometer on all IMU trackers that support
    it** must be on. It is on by default for new settings, but a settings file written by an
-   earlier SlimeVR keeps "off": turn it on once.
-3. Turn each tracker slowly in every direction for 30 to 60 s, away from the PC, speakers and
-   metal. The server log (`%AppData%\dev.slimevr.SlimeVR\logs`) reports
-   `Magnetometer of ... calibrated` and then `locked`.
+   earlier SlimeVR keeps "off": turn it on once. **Anti-disturbance sensitivity** next to it sets
+   how strictly magnetic disturbances are rejected.
+3. Calibrate each tracker once: click it on the home page, **Magnetometer** section,
+   **Calibrate**, and turn it slowly in every direction until the bar is full (about a minute),
+   away from the PC, speakers and metal.
 4. Full reset as usual.
 
-There is no GUI for the calibration state yet: the tracker page shows "Magnetometer: Enabled", the
-details are in the log.
+The home page shows each tracker's magnetometer state next to its status (OK, Disturbed,
+Not calibrated...), its page shows the details. The server log
+(`%AppData%\dev.slimevr.SlimeVR\logs`) has them too, lines starting with `Magnetometer of`. More:
+[docs/fork/MAGNETOMETER.md](docs/fork/MAGNETOMETER.md#user-interface).
 
 ## Building
 
