@@ -59,6 +59,7 @@ import { QuizRuntimeQuestion } from './components/onboarding/pages/quiz/RuntimeQ
 import { QuizMocapPosQuestion } from './components/onboarding/pages/quiz/MocapPreferencesQuestions';
 import { ElectronContextC, provideElectron } from './hooks/electron';
 import { AppLocalizationProvider } from './i18n/config';
+import { useMagnetometerChannelConnection } from './hooks/magnetometer';
 import { openUrl } from './hooks/crossplatform';
 import { UdevRulesModal } from './components/onboarding/UdevRulesModal';
 import { StepMountingStatusModal } from './components/mounting/StepMountingStatusModal';
@@ -218,6 +219,12 @@ function AppRoutes() {
   );
 }
 
+/** Keeps the magnet-slime magnetometer channel connected (see hooks/magnetometer.ts). */
+function MagnetometerChannel() {
+  useMagnetometerChannelConnection();
+  return null;
+}
+
 export default function App() {
   const websocketAPI = useProvideWebsocketApi();
   const [updateFound, setUpdateFound] = useState('');
@@ -282,6 +289,7 @@ export default function App() {
                 <VersionContext.Provider value={updateFound}>
                   <div className="h-full w-full text-standard bg-background-80 text-background-10">
                     <Preload />
+                    <MagnetometerChannel />
                     <AppRoutes />
                   </div>
                 </VersionContext.Provider>

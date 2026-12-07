@@ -319,6 +319,17 @@ tracker-rotation-back_right = Back-Right
 tracker-rotation-custom = Custom
 tracker-rotation-mounting_reset = (using mounting reset orientation)
 
+## Magnetometer state in the tracker lists. $progress: percent
+magnetometer-state-none = None
+magnetometer-state-off = Off
+magnetometer-state-on_tracker = On tracker
+magnetometer-state-waiting = Waiting
+magnetometer-state-uncalibrated = Not calibrated { NUMBER($progress, maximumFractionDigits: 0) }%
+magnetometer-state-calibrating = Calibrating { NUMBER($progress, maximumFractionDigits: 0) }%
+magnetometer-state-acquiring = Acquiring
+magnetometer-state-locked = OK
+magnetometer-state-disturbed = Disturbed
+
 ## Tracker information
 tracker-infos-manufacturer = Manufacturer
 tracker-infos-display_name = Display Name

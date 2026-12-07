@@ -18,6 +18,8 @@ import { Tooltip } from '@/components/commons/Tooltip';
 import { FirmwareIcon } from '@/components/commons/FirmwareIcon';
 import { WarningIcon } from '@/components/commons/icon/WarningIcon';
 import { trackingchecklistIdtoLabel } from '@/hooks/tracking-checklist';
+import { MagnetometerIndicator } from '@/components/magnetometer/MagnetometerIndicator';
+import { trackerInactive } from '@/components/magnetometer/magnetometer-state';
 
 function TrackerBig({
   device,
@@ -121,7 +123,13 @@ function TrackerSmol({
         <Typography bold truncate variant="section-title">
           {trackerName}
         </Typography>
-        <TrackerStatus status={tracker.status} />
+        <div className="flex gap-x-3 items-center flex-wrap">
+          <TrackerStatus status={tracker.status} />
+          <MagnetometerIndicator
+            trackerId={tracker.trackerId}
+            inactive={trackerInactive(tracker.status)}
+          />
+        </div>
       </div>
       {device && device.hardwareStatus && (
         <>

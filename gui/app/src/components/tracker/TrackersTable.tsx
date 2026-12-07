@@ -34,6 +34,8 @@ import { StayAlignedInfo } from '@/components/stay-aligned/StayAlignedInfo';
 import { Tooltip } from '@/components/commons/Tooltip';
 import { WarningIcon } from '@/components/commons/icon/WarningIcon';
 import { FirmwareIcon } from '@/components/commons/FirmwareIcon';
+import { MagnetometerIndicator } from '@/components/magnetometer/MagnetometerIndicator';
+import { trackerInactive } from '@/components/magnetometer/magnetometer-state';
 import {
   DeviceDataT,
   TrackerDataT,
@@ -154,7 +156,13 @@ export function TrackerNameCell({
         <Typography bold whitespace="whitespace-nowrap">
           {name}
         </Typography>
-        <TrackerStatus status={tracker.status} />
+        <div className="flex gap-x-3 items-center">
+          <TrackerStatus status={tracker.status} />
+          <MagnetometerIndicator
+            trackerId={tracker.trackerId}
+            inactive={trackerInactive(tracker.status)}
+          />
+        </div>
       </div>
     </div>
   );
