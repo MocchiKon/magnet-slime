@@ -150,7 +150,8 @@ function GuidedCalibration({
           }
         />
       )}
-      {running && hello && detail && (
+      {/* Stays after the end (success or stop) until Done: the user checks what was covered */}
+      {(running || finished) && hello && detail && (
         <div className="flex justify-center">
           <MagnetometerCoverageSphere
             directions={hello.binDirections}
@@ -229,6 +230,13 @@ function GuidedCalibration({
             disabled={!connected || !RUNNING_STATES.has(mag.state)}
             id="tracker-settings-magnetometer-calibrate"
             onClick={start}
+          />
+        )}
+        {finished && !succeeded && (
+          <Button
+            variant="secondary"
+            id="tracker-settings-magnetometer-done"
+            onClick={() => setSawGuided(false)}
           />
         )}
         {!running && mag.calibration && (
