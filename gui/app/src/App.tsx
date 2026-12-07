@@ -73,7 +73,8 @@ import {
 import { useProvideErrorReporting } from './hooks/error-reporting';
 import { useProvideProfiles } from './hooks/profiles';
 
-export const GH_REPO = 'SlimeVR/SlimeVR-Server';
+// magnet-slime: the fork's own repository, for its releases and the update check
+export const GH_REPO = 'MocchiKon/magnet-slime';
 export const VersionContext = createContext('');
 export const DOCS_SITE = 'https://docs.slimevr.dev';
 export const SLIMEVR_DISCORD = 'https://discord.gg/slimevr';

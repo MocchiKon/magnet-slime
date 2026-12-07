@@ -8,6 +8,8 @@ const EXTERNAL_URL_ALLOWLIST = [
   /^ms-settings:network$/,
   /^https:\/\/(?:.+\.)?slimevr\.dev(?:\/.+)?$/,
   /^https:\/\/github\.com\/SlimeVR(?:\/.+)?$/,
+  // magnet-slime: the fork's repositories (releases, firmware release notes)
+  /^https:\/\/github\.com\/MocchiKon\/magnet-slime(?:-tracker-esp)?(?:\/.+)?$/,
   /^https:\/\/discord\.gg\/slimevr$/,
   CROWDIN_URL,
 ];

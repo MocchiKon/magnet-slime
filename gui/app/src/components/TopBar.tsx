@@ -185,11 +185,8 @@ export function TopBar({
                 <TitleBarButton
                   labelId="titlebar-update"
                   onClick={() => {
-                    const url =
-                      electron.data().os.type === 'windows'
-                        ? 'https://slimevr.dev/download'
-                        : `https://github.com/${GH_REPO}/releases/latest`;
-                    openUrl(url);
+                    // magnet-slime: the fork's release on every OS (slimevr.dev installs upstream)
+                    openUrl(`https://github.com/${GH_REPO}/releases/latest`);
                   }}
                 >
                   <DownloadIcon />

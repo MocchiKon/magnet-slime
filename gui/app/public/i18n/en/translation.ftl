@@ -18,7 +18,7 @@ websocket-error-logs = Open the logs folder
 
 ## Update notification
 version_update-title = New version available: { $version }
-version_update-description = Clicking "{ version_update-update }" will download the SlimeVR installer for you.
+version_update-description = Clicking "{ version_update-update }" opens the magnet-slime release page, where you can download its installer.
 version_update-update = Update
 version_update-close = Close
 
