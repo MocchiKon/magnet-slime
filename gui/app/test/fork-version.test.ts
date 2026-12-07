@@ -1,5 +1,6 @@
 // Unit tests of src/utils/fork-version.ts, run by Node's own test runner (pnpm run test in
-// gui/app, Node 23.6+ runs TypeScript directly). Outside src so that the GUI's tsc and ESLint,
+// gui/app; Node runs the TypeScript itself, from 22.6 with --experimental-strip-types, which the
+// script passes for CI's Node 22.17). Outside src so that the GUI's tsc and ESLint,
 // which do not allow ".ts" import paths, leave it alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

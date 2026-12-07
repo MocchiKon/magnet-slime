@@ -127,8 +127,10 @@ rotation.
   the pnpm, npm and Electron download caches stay there; Node.js must be installed, corepack is
   not used (Node 25+ no longer ships it).
 - The GUI unit tests (`gui/app/test/*.test.ts`, `pnpm --filter @slimevr/gui-app run test`) run
-  with Node's own test runner, which runs TypeScript directly (Node 23.6 or newer); upstream has
-  no GUI tests. They cover the fork's version comparator (`gui/app/src/utils/fork-version.ts`)
+  with Node's own test runner, which runs the TypeScript itself: the script passes
+  `--experimental-strip-types`, which Node 22.6 to 23.5 need (CI uses upstream's `.node-version`,
+  22.17) and newer Node accepts; the tests must use only erasable syntax (no enums, so no
+  `solarxr-protocol` imports). Upstream has no GUI tests. They cover the fork's version comparator (`gui/app/src/utils/fork-version.ts`)
   and the magnetometer checklist steps' logic (`gui/app/src/utils/magnetometer-checklist.ts`).
 - The GUI bundle is the Electron app's `resources\app.asar` (main process, preload, renderer and
   node modules) plus `resources\app.asar.unpacked`, packaged by electron-builder (`--dir`) with the
