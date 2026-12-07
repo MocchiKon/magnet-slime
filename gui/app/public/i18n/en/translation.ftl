@@ -1802,7 +1802,7 @@ firmware_update-status-ERROR_UNKNOWN = Unknown error
 ## Dedicated Firmware Update Page
 firmware_update-title = Firmware update
 firmware_update-devices = Available Devices
-firmware_update-devices-description = Please select the trackers you want to update to the latest version of SlimeVR firmware.
+firmware_update-devices-description = Please select the trackers you want to update to the latest magnet-slime tracker firmware (SlimeVR firmware that streams the raw magnetometer).
 firmware_update-no_devices = Please make sure that the trackers you want to update are ON and connected to the Wi-Fi!
 firmware_update-changelog-title = Updating to {$version}
 firmware_update-looking_for_devices = Looking for devices to update...

@@ -87,19 +87,22 @@ handleIpc(IPC_CHANNELS.SET_KEYBIND_RECORDING, (e, recording) => {
   recordingKeybind = recording;
 });
 
+// magnet-slime: tracker firmware updates come from the fork's ESP firmware releases
+const FIRMWARE_REPO = 'MocchiKon/magnet-slime-tracker-esp';
+
 handleIpc(
   IPC_CHANNELS.GH_FETCH,
   async <T extends GHGet>(_e: unknown, options: T): Promise<GHReturn[T['type']]> => {
     switch (options.type) {
       case 'fw-releases': {
-        return fetch(
-          'https://api.github.com/repos/SlimeVR/SlimeVR-Tracker-ESP/releases'
-        ).then((res) => res.json()) as Promise<GHReturn[T['type']]>;
+        return fetch(`https://api.github.com/repos/${FIRMWARE_REPO}/releases`).then(
+          (res) => res.json()
+        ) as Promise<GHReturn[T['type']]>;
       }
       case 'asset': {
         if (
           !options.url.startsWith(
-            'https://github.com/SlimeVR/SlimeVR-Tracker-ESP/releases/download'
+            `https://github.com/${FIRMWARE_REPO}/releases/download/`
           )
         )
           return null;
