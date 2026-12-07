@@ -104,6 +104,27 @@ powershell -ExecutionPolicy Bypass -File .\tools\ibis\flash-ibis.ps1 -Restore "$
 The backups are in `%USERPROFILE%\Ibis-tracker-backups\<tracker address>\<date and time>\`. Keep
 them: VYRO no longer offers this firmware for download.
 
+## Installing
+
+On Windows 10 or 11 (64-bit):
+
+1. Download `magnet-slime-setup.exe` from the
+   [latest release](https://github.com/MocchiKon/magnet-slime/releases/latest).
+2. Close SteamVR and run it. Windows asks for administrator rights; the installer is not
+   code-signed, so SmartScreen may warn first ("More info", "Run anyway").
+
+It contains everything the official SlimeVR installer sets up and downloads nothing: the app with
+its Java runtime, the SteamVR driver, the Visual C++ Redistributable, USB drivers for DIY boards,
+firewall rules and shortcuts. An installed SlimeVR of any version is replaced in its folder (it
+is closed first); settings, tracker configuration and calibrations in
+`%APPDATA%\dev.slimevr.SlimeVR` are kept. Without SteamVR everything else is installed and the
+installer says so: install SteamVR, start it once, then run the installer again. To go back to
+official SlimeVR, uninstall magnet-slime (settings stay) and install SlimeVR from
+<https://slimevr.dev/download>. Details: [docs/fork/RELEASING.md](docs/fork/RELEASING.md#the-installer).
+
+After installing, continue with step 2 of [Using it](#using-it) (step 1 is the alternative of
+building and installing it yourself).
+
 ## Using it
 
 1. Build the server jar and the GUI, and install them into your SlimeVR installation (Windows,
