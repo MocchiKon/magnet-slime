@@ -66,6 +66,42 @@ Firmware that
 
 Trackers that do not stream raw samples behave exactly as upstream.
 
+## Flashing Ibis trackers
+
+For VYRO Ibis V2 ("Chrysalis") trackers with SlimeVR-Tracker-nRF 0.6.9 and the 0.6.9 receiver.
+The script backs up each tracker before flashing it. The receiver is not changed and the
+trackers stay paired. Flash one tracker first and use it for a session before doing the others.
+Details, recovery and the firmware source: [docs/fork/IBIS.md](docs/fork/IBIS.md).
+
+1. Download this repository (Code, Download ZIP) and unpack it.
+2. Plug one tracker into the PC with a USB data cable.
+3. Open PowerShell in the unpacked folder (Explorer: File, Open Windows PowerShell).
+4. Run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\tools\ibis\flash-ibis.ps1
+   ```
+
+5. Check the tracker it shows (tracker ID, address, firmware 0.6.9), then type `y` and press Enter.
+6. Wait about a minute. A drive `SLIMENRFTRK` comes and goes; Windows may show a window or an error for it.
+7. The script ends with `Magnetometer: QMC6309, raw stream running` in green.
+8. Unplug the tracker and start again at step 2 with the next one.
+
+To check a tracker later without changing it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\ibis\flash-ibis.ps1 -Check
+```
+
+To undo, plug the tracker in and run the `-Restore` line the script printed at the end, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\ibis\flash-ibis.ps1 -Restore "$env:USERPROFILE\Ibis-tracker-backups\AABBCCDDEEFF\2026-12-07_14-30-00"
+```
+
+The backups are in `%USERPROFILE%\Ibis-tracker-backups\<tracker address>\<date and time>\`. Keep
+them: VYRO no longer offers this firmware for download.
+
 ## Using it
 
 1. Build the server jar and the GUI, and install them into your SlimeVR installation (Windows,
