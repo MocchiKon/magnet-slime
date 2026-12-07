@@ -6,12 +6,13 @@ import dev.slimevr.hid.HIDReceiver
 import dev.slimevr.hid.HIDReceiverBehaviour
 import dev.slimevr.hid.HIDRotationV3
 import dev.slimevr.tracker.TrackerActions
+import dev.slimevr.tracker.dispatchImuSample
 
 class HIDMotionV3Behaviour : HIDReceiverBehaviour {
 	override fun observe(receiver: HIDReceiver) {
 		receiver.packetEvents.on<HIDRotationV3> { packet ->
 			if (packet.sensorId != null) return@on
-			receiver.getTracker(packet.hidId)?.context?.dispatch(TrackerActions.SetRotation(rotation = packet.rotation))
+			receiver.getTracker(packet.hidId)?.dispatchImuSample(rotation = packet.rotation)
 		}.launchIn(receiver.context.scope)
 
 		receiver.packetEvents.on<HIDAccelerationV3> { packet ->
@@ -21,7 +22,7 @@ class HIDMotionV3Behaviour : HIDReceiverBehaviour {
 
 		receiver.packetEvents.on<HIDMagnetometerV3> { packet ->
 			if (packet.sensorId != null) return@on
-			receiver.getTracker(packet.hidId)?.context?.dispatch(TrackerActions.SetRotation(magnetometer = packet.magnetometer))
+			receiver.getTracker(packet.hidId)?.dispatchImuSample(magnetometer = packet.magnetometer)
 		}.launchIn(receiver.context.scope)
 	}
 }

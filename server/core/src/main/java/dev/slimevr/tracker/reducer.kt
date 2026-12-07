@@ -1,6 +1,7 @@
 package dev.slimevr.tracker
 
 import io.github.axisangles.ktmath.Quaternion
+import solarxr_protocol.datatypes.MagnetometerStatus
 import solarxr_protocol.datatypes.MountingMethod
 import solarxr_protocol.rpc.ResetType
 import kotlin.time.Duration
@@ -12,6 +13,22 @@ fun reduce(
 	is TrackerActions.Update -> action.transform(state)
 
 	is TrackerActions.SetMagStatus -> state.copy(magStatus = action.status)
+
+	is TrackerActions.SetFirmwareMagStatus -> state.copy(
+		firmwareMagStatus = action.status,
+		magStatus = when (action.status) {
+			// Streamed, not used by the tracker: the server can fuse it, keep the user's choice
+			MagnetometerStatus.DISABLED -> when (state.magStatus) {
+				MagnetometerStatus.ENABLED, MagnetometerStatus.DISABLED -> state.magStatus
+				else -> if (action.defaultEnabled) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED
+			}
+
+			// None, or fused on the tracker
+			else -> action.status
+		},
+	)
+
+	is TrackerActions.SetHostMagStatus -> state.copy(hostMag = action.status)
 
 	is TrackerActions.SetStatus -> state.copy(status = action.status)
 

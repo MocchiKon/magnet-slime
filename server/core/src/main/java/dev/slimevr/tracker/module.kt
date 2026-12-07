@@ -10,6 +10,7 @@ import dev.slimevr.math.angle.Angle
 import dev.slimevr.tracker.behaviours.TrackerAssignmentConflictBehaviour
 import dev.slimevr.tracker.behaviours.TrackerConfigBehaviour
 import dev.slimevr.tracker.behaviours.TrackerDefaultMountingOrientationBehaviour
+import dev.slimevr.tracker.behaviours.TrackerMagnetometerBehaviour
 import dev.slimevr.tracker.behaviours.TrackerMotionDetectionBehaviour
 import dev.slimevr.tracker.behaviours.TrackerRotationRefreshBehaviour
 import dev.slimevr.tracker.behaviours.TrackerStaleCalibrationBehaviour
@@ -17,6 +18,8 @@ import dev.slimevr.tracker.behaviours.TrackerStayAlignedBehaviour
 import dev.slimevr.tracker.behaviours.TrackerToSkeletonBehaviour
 import dev.slimevr.tracker.behaviours.TrackerTpsBehaviour
 import dev.slimevr.tracker.behaviours.TrackerYawResetSmoothingBehaviour
+import dev.slimevr.tracker.magnetometer.HostMagStatus
+import dev.slimevr.tracker.magnetometer.TrackerMagnetometer
 import dev.slimevr.util.isActive
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
@@ -89,6 +92,10 @@ data class TrackerState(
 	val pendingSkeletonResets: List<ResetType> = emptyList(),
 	val needsFullReset: Boolean = false,
 	val needsMountingReset: Boolean = false,
+	/** Magnetometer status as the tracker's firmware reports it ([magStatus] is the effective one). */
+	val firmwareMagStatus: MagnetometerStatus = MagnetometerStatus.NOT_SUPPORTED,
+	/** Server-side magnetometer fusion, for trackers that send raw samples without using them. */
+	val hostMag: HostMagStatus = HostMagStatus(),
 ) {
 	val fromVR = origin == DeviceOrigin.DRIVER || origin == DeviceOrigin.VRC
 	val isHmd = fromVR && intendedBodyPart == BodyPart.HEAD
@@ -97,6 +104,23 @@ data class TrackerState(
 	/** Indicates if the tracker is a reliable reference for aligning other trackers. */
 	val isReliableReference = isHmd || isController || origin == DeviceOrigin.VMC
 	val isAssignedReliableReference = isReliableReference && bodyPart == intendedBodyPart
+
+	/** The firmware streams the magnetometer without using it, so the server can fuse it. */
+	val hostMagCapable get() = firmwareMagStatus == MagnetometerStatus.DISABLED
+
+	/** The server fuses this tracker's magnetometer (enabled for it, firmware streams raw samples). */
+	val hostMagEnabled get() = hostMagCapable && magStatus == MagnetometerStatus.ENABLED
+
+	/**
+	 * The tracker's heading is held by a magnetometer, on the tracker or on the server, so it does
+	 * not drift and needs no drift correction of its own (Stay Aligned).
+	 */
+	val headingFromMagnetometer
+		get() = if (hostMagCapable) {
+			magStatus == MagnetometerStatus.ENABLED && hostMag.phase.locksHeading
+		} else {
+			magStatus == MagnetometerStatus.ENABLED
+		}
 }
 
 fun List<TrackerState>.getFirstActiveFor(bodyPart: BodyPart): TrackerState? = this.firstOrNull { it.bodyPart == bodyPart && it.status.isActive() }
@@ -106,6 +130,13 @@ fun List<TrackerState>.getAllActiveFor(bodyParts: List<BodyPart>): List<TrackerS
 sealed interface TrackerActions {
 	data class Update(val transform: TrackerState.() -> TrackerState) : TrackerActions
 	data class SetMagStatus(val status: MagnetometerStatus) : TrackerActions
+
+	/**
+	 * The firmware reported its magnetometer status. [defaultEnabled] is the choice for a tracker
+	 * the user has not set one for yet (the global magnetometer setting).
+	 */
+	data class SetFirmwareMagStatus(val status: MagnetometerStatus, val defaultEnabled: Boolean) : TrackerActions
+	data class SetHostMagStatus(val status: HostMagStatus) : TrackerActions
 	data class SetStatus(val status: TrackerStatus) : TrackerActions
 	data class SetDriverName(val driverName: String?) : TrackerActions
 	data class SetRotation(val rotation: Quaternion? = null, val acceleration: Vector3? = null, val magnetometer: Vector3? = null, val position: Vector3? = null, val increaseTps: Boolean = true) : TrackerActions
@@ -130,6 +161,8 @@ class Tracker(
 	val context: TrackerContext,
 	val appContext: AppContextProvider,
 	val settings: Settings,
+	/** Server-side magnetometer fusion; fed by the inputs through [dispatchImuSample]. */
+	val magnetometer: TrackerMagnetometer = TrackerMagnetometer(),
 ) {
 	fun startObserving() = context.observeAll(this)
 
@@ -182,6 +215,7 @@ class Tracker(
 				TrackerMotionDetectionBehaviour(),
 				TrackerToSkeletonBehaviour(),
 				TrackerStayAlignedBehaviour(settings, appContext.config.userConfig),
+				TrackerMagnetometerBehaviour(),
 			)
 			val context = Context.create(
 				initialState = trackerState,
@@ -191,7 +225,8 @@ class Tracker(
 				debugMiddleware = LoggingMiddleware(diffStyle = DiffStyle.MULTILINE),
 				name = "Tracker[$hardwareId]",
 			)
-			val tracker = Tracker(context = context, appContext, settings)
+			val magnetometer = TrackerMagnetometer(initialCalibration = trackerState.hostMag.calibration)
+			val tracker = Tracker(context = context, appContext, settings, magnetometer)
 			tracker.startObserving()
 			return tracker
 		}

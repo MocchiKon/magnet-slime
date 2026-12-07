@@ -22,7 +22,7 @@ class TrackerConfigBehaviour(
 			.distinctUntilChangedBy {
 				val saveMountingReset = receiver.settings.context.state.value.data.resetsConfig.saveMountingReset
 				val headingAlignment = if (saveMountingReset) it.sessionCalibration.headingAlignment else null
-				it.bodyPart to it.customName to it.mountingOrientation to it.magStatus to headingAlignment to it.boneOffsets
+				it.bodyPart to it.customName to it.mountingOrientation to it.magStatus to headingAlignment to it.boneOffsets to it.hostMag.calibration
 			}
 			.drop(1)
 			.onEach { state ->
@@ -50,6 +50,7 @@ class TrackerConfigBehaviour(
 				null -> state.magStatus
 			},
 			boneOffsets = state.boneOffsets + config.boneOffsets,
+			hostMag = state.hostMag.copy(calibration = config.magCalibration?.takeIf { it.isUsable }),
 		)
 
 		private fun applyStateToConfig(config: TrackerConfig, state: TrackerState, saveMountingReset: Boolean) = config.copy(
@@ -63,6 +64,7 @@ class TrackerConfigBehaviour(
 				MagnetometerStatus.NOT_SUPPORTED -> config.magEnabled
 			},
 			boneOffsets = state.boneOffsets,
+			magCalibration = state.hostMag.calibration,
 		)
 	}
 }

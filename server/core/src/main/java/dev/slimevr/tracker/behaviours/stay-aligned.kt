@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import solarxr_protocol.datatypes.MagnetometerStatus
 import kotlin.time.Duration.Companion.seconds
 
 // When a tracker comes back from sleep, prevents a disproportionate correction
@@ -71,10 +70,11 @@ class TrackerStayAlignedBehaviour(
 
 		val enabledFlow = settings.context.state.map { it.data.stayAlignedConfig.enabled }.distinctUntilChanged()
 		val imuTypeFlow = receiver.context.state.map { it.imuType }.distinctUntilChanged()
-		val magStatusFlow = receiver.context.state.map { it.magStatus }.distinctUntilChanged()
-		combine(enabledFlow, imuTypeFlow, magStatusFlow, ::Triple)
-			.flatMapLatest { (enabled, imuType, magStatus) ->
-				if (magStatus == MagnetometerStatus.ENABLED || imuType == null || !enabled) return@flatMapLatest emptyFlow()
+		val magHeadingFlow = receiver.context.state.map { it.headingFromMagnetometer }.distinctUntilChanged()
+		combine(enabledFlow, imuTypeFlow, magHeadingFlow, ::Triple)
+			.flatMapLatest { (enabled, imuType, magHeading) ->
+				// The magnetometer already keeps the heading of these trackers
+				if (magHeading || imuType == null || !enabled) return@flatMapLatest emptyFlow()
 
 				var lastRotationTime = timeSource.markNow()
 				receiver.context.state

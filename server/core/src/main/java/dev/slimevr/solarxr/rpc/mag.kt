@@ -5,6 +5,8 @@ import dev.slimevr.config.SettingsActions
 import dev.slimevr.logging.AppLogger
 import dev.slimevr.solarxr.SolarXRBridge
 import dev.slimevr.solarxr.SolarXRBridgeBehaviour
+import dev.slimevr.tracker.Tracker
+import dev.slimevr.tracker.TrackerActions
 import dev.slimevr.udp.SensorConfigFlags
 import dev.slimevr.udp.UDPConnectionActions
 import kotlinx.coroutines.TimeoutCancellationException
@@ -39,6 +41,16 @@ class MagBehaviour(
 		return true
 	}
 
+	/**
+	 * HID trackers cannot be told to switch their magnetometer, but those that stream it without
+	 * using it are fused on the server: the toggle switches that.
+	 */
+	private fun setHIDTrackerMag(tracker: Tracker, enable: Boolean): Boolean {
+		if (!tracker.context.state.value.hostMagCapable) return false
+		tracker.context.dispatch(TrackerActions.SetMagStatus(if (enable) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED))
+		return true
+	}
+
 	override fun observe(receiver: SolarXRBridge) {
 		receiver.appContext.config.settings.context.state
 			.map { it.data.trackersConfig.globalMagEnabled }
@@ -61,7 +73,7 @@ class MagBehaviour(
 					if (state.magStatus == MagnetometerStatus.NOT_SUPPORTED) return@forEach
 					when (state.origin) {
 						DeviceOrigin.UDP -> setUDPTrackerMag(state.id, state.deviceId, enable)
-						DeviceOrigin.HID -> { /* TODO: implement HID mag toggle */ }
+						DeviceOrigin.HID -> setHIDTrackerMag(tracker, enable)
 						else -> Unit
 					}
 				}
@@ -91,7 +103,10 @@ class MagBehaviour(
 				}
 
 				DeviceOrigin.HID -> {
-					// TODO: implement HID mag toggle
+					// Firmware that fuses the magnetometer itself cannot be switched over HID
+					val applied = setHIDTrackerMag(tracker, enable)
+					val state = if (applied) enable else trackerState.magStatus == MagnetometerStatus.ENABLED
+					receiver.sendRpc(MagToggleResponse(trackerId = trackerId.toUShort(), enable = state), txId)
 				}
 
 				else -> return@onRpc

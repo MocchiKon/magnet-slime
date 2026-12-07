@@ -4,6 +4,7 @@ import dev.slimevr.context.Behaviour
 import dev.slimevr.context.Context
 import dev.slimevr.tracker.driverTrackerHardwareId
 import dev.slimevr.tracker.hidTrackerHardwareId
+import dev.slimevr.tracker.magnetometer.MagCalibration
 import dev.slimevr.tracker.udpTrackerHardwareId
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
@@ -31,6 +32,8 @@ data class TrackerConfig(
 	val mountingResetOrientation: Quaternion? = null,
 	val magEnabled: Boolean? = null,
 	val boneOffsets: Map<BodyPart, Vector3> = emptyMap(),
+	/** Server-side magnetometer calibration, for trackers that stream raw magnetometer samples. */
+	val magCalibration: MagCalibration? = null,
 )
 
 @Serializable
