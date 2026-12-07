@@ -3,30 +3,27 @@ import { useContext, useState } from 'react';
 import { BaseModal } from './commons/BaseModal';
 import { Button } from './commons/Button';
 import { Typography } from './commons/Typography';
-import semver from 'semver';
 import { GH_REPO, VersionContext } from '@/App';
-import { error } from '@/utils/logging';
 import { openUrl } from '@/hooks/crossplatform';
+import { isNewerForkVersion, parseForkVersion } from '@/utils/fork-version';
+
+// magnet-slime: its own key, the GUI's storage is shared with an upstream install on this PC
+const LAST_VERSION_FOUND = 'magnetSlimeLastVersionFound';
 
 export function VersionUpdateModal() {
   const { l10n } = useLocalization();
   const newVersion = useContext(VersionContext);
   const [forceClose, setForceClose] = useState(false);
   const closeModal = () => {
-    localStorage.setItem('lastVersionFound', newVersion);
+    localStorage.setItem(LAST_VERSION_FOUND, newVersion);
     setForceClose(true);
   };
-  let isVersionNew = false;
-  try {
-    if (newVersion) {
-      isVersionNew = semver.gt(
-        newVersion,
-        localStorage.getItem('lastVersionFound') || 'v0.0.0'
-      );
-    }
-  } catch {
-    error('failed to parse new version');
-  }
+  // Shown once per new version: until closed, or a newer one appears
+  const lastVersionFound = localStorage.getItem(LAST_VERSION_FOUND) ?? '';
+  const isVersionNew =
+    !!newVersion &&
+    (!parseForkVersion(lastVersionFound) ||
+      isNewerForkVersion(newVersion, lastVersionFound));
 
   return (
     <BaseModal

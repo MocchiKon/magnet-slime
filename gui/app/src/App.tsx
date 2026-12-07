@@ -34,7 +34,11 @@ import { TrackerSettingsPage } from './components/tracker/TrackerSettings';
 import { DongleSettingsPage } from './components/tracker/DongleSettings';
 import { MountingChoose } from './components/onboarding/pages/mounting/MountingChoose';
 import { VersionUpdateModal } from './components/VersionUpdateModal';
-import semver from 'semver';
+import {
+  isNewerForkVersion,
+  newestForkVersion,
+  parseForkVersion,
+} from './utils/fork-version';
 import { useBreakpoint } from './hooks/breakpoint';
 import { VRModePage } from './components/vr-mode/VRModePage';
 import { error, log } from './utils/logging';
@@ -237,7 +241,9 @@ export default function App() {
     // or for steam
     if (electron.isElectron && (await electron.api.isSteam())) return;
 
-    if (!semver.valid(__VERSION_TAG__)) {
+    // magnet-slime: tags are v<upstream version>-mag.<n>, see utils/fork-version.ts. A build
+    // without a tag (development) has no version and checks nothing.
+    if (!parseForkVersion(__VERSION_TAG__)) {
       log(
         { version: __VERSION_TAG__ || 'development' },
         'Non semver version, skipping the server update check'
@@ -250,16 +256,22 @@ export default function App() {
     )
       .then((res) => res.json())
       .catch(() => null)
-      .then((json: any[]) => json.filter((rl) => rl?.prerelease === false));
+      .then((json: unknown) =>
+        Array.isArray(json)
+          ? json.filter((rl) => rl?.prerelease === false && !rl?.draft)
+          : null
+      );
 
     if (!releases) return;
 
-    if (typeof releases[0].tag_name !== 'string') return;
+    const newest = newestForkVersion(
+      releases
+        .map((rl) => rl.tag_name)
+        .filter((tag): tag is string => typeof tag === 'string')
+    );
 
-    const version = semver.coerce(releases[0].tag_name);
-
-    if (version && semver.gt(version, __VERSION_TAG__)) {
-      setUpdateFound(releases[0].tag_name);
+    if (newest && isNewerForkVersion(newest, __VERSION_TAG__)) {
+      setUpdateFound(newest);
     }
   };
 

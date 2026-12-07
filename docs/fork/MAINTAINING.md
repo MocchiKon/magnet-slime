@@ -89,11 +89,14 @@ rotation.
 - JDK 25 (Temurin) is required by the build (the desktop module uses the Java 22+ FFM API).
 - `./gradlew :server:desktop:shadowJar` writes `server/desktop/build/libs/slimevr.jar`.
 - `tools\build-fork.ps1` builds the jar and the GUI bundle into `build\magnet-slime-dist`
-  (with a `manifest.json` of SHA-256 hashes), running spotlessCheck, the server tests and the GUI
-  lint first (`-SkipChecks` skips them). pnpm (the version `package.json` names) is installed with
-  npm into the `tools` folder next to the checkout, and the pnpm store and the pnpm, npm and
-  Electron download caches stay there; Node.js must be installed, corepack is not used (Node 25+
-  no longer ships it).
+  (with a `manifest.json` of SHA-256 hashes), running spotlessCheck, the server tests, the GUI
+  lint and the GUI unit tests first (`-SkipChecks` skips them). pnpm (the version `package.json`
+  names) is installed with npm into the `tools` folder next to the checkout, and the pnpm store and
+  the pnpm, npm and Electron download caches stay there; Node.js must be installed, corepack is
+  not used (Node 25+ no longer ships it).
+- The GUI unit tests (`gui/app/test/*.test.ts`, `pnpm --filter @slimevr/gui-app run test`) run
+  with Node's own test runner, which runs TypeScript directly (Node 23.6 or newer); upstream has
+  no GUI tests. They cover the fork's version comparator (`gui/app/src/utils/fork-version.ts`).
 - The GUI bundle is the Electron app's `resources\app.asar` (main process, preload, renderer and
   node modules) plus `resources\app.asar.unpacked`, packaged by electron-builder (`--dir`) with the
   repository's configuration. It drops into an installation whose `SlimeVR.exe` is the same

@@ -24,7 +24,7 @@
     Folder for pnpm and the caches. Default: the "tools" folder next to the checkout.
 
 .PARAMETER SkipChecks
-    Skip spotlessCheck, the server tests and the GUI lint (they run by default).
+    Skip spotlessCheck, the server tests, the GUI lint and the GUI unit tests (they run by default).
 
 .PARAMETER SkipServer
     Do not rebuild the server jar (the last one built is used).
@@ -128,6 +128,8 @@ function Build-Gui {
         if (-not $SkipChecks) {
             Write-Step 'GUI lint (as CI)'
             Invoke-Native 'pnpm run lint' { & $script:pnpm run lint }
+            Write-Step 'GUI unit tests'
+            Invoke-Native 'pnpm run test' { & $script:pnpm --filter '@slimevr/gui-app' run test }
         }
         Write-Step 'GUI build'
         Invoke-Native 'pnpm run build' { & $script:pnpm run build }
