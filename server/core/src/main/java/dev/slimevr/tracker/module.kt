@@ -92,7 +92,10 @@ data class TrackerState(
 	val pendingSkeletonResets: List<ResetType> = emptyList(),
 	val needsFullReset: Boolean = false,
 	val needsMountingReset: Boolean = false,
-	/** Magnetometer status as the tracker's firmware reports it ([magStatus] is the effective one). */
+	/**
+	 * Magnetometer status as the tracker reports it ([magStatus] is the effective one). DISABLED
+	 * means the tracker streams it without using it: the server fuses it ([hostMag]).
+	 */
 	val firmwareMagStatus: MagnetometerStatus = MagnetometerStatus.NOT_SUPPORTED,
 	/** Server-side magnetometer fusion, for trackers that send raw samples without using them. */
 	val hostMag: HostMagStatus = HostMagStatus(),
@@ -138,7 +141,10 @@ sealed interface TrackerActions {
 	data class Update(val transform: TrackerState.() -> TrackerState) : TrackerActions
 	data class SetMagStatus(val status: MagnetometerStatus) : TrackerActions
 
-	/** The firmware (HID) reported its magnetometer status. */
+	/**
+	 * The firmware reported its magnetometer status (HID), or a tracker started streaming raw
+	 * magnetometer samples ([MagnetometerStatus.DISABLED]: present, not used by the tracker).
+	 */
 	data class SetFirmwareMagStatus(val status: MagnetometerStatus) : TrackerActions
 	data class SetHostMagStatus(val status: HostMagStatus) : TrackerActions
 

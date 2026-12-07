@@ -7,6 +7,7 @@ import dev.slimevr.device.DeviceActions
 import dev.slimevr.logging.AppLogger
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.TrackerActions
+import dev.slimevr.tracker.dispatchImuSample
 import dev.slimevr.tracker.udpTrackerHardwareId
 import dev.slimevr.util.udpHardwareId
 import io.github.axisangles.ktmath.Quaternion
@@ -359,6 +360,10 @@ class SensorInfoBehaviour : UDPConnectionBehaviour {
 
 // Runs on every SensorInfo
 private fun syncMagStatus(receiver: UDPConnection, tracker: Tracker, info: SensorInfo) {
+	// A tracker that streams its raw magnetometer (RawMagnetometer) is fused on the server; its
+	// own magnetometer setting is not used
+	if (tracker.context.state.value.hostMagCapable) return
+
 	val remoteMagStatus = info.sensorConfig?.let {
 		if (it.magSupported) {
 			if (it.magEnabled) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED
@@ -394,18 +399,18 @@ class SensorRotationBehaviour : UDPConnectionBehaviour {
 	override fun observe(receiver: UDPConnection) {
 		receiver.packetEvents.onPacket<Rotation> { event ->
 			val tracker = receiver.getTracker(event.data.sensorId) ?: return@onPacket
-			tracker.context.dispatch(TrackerActions.SetRotation(rotation = AXES_OFFSET * event.data.rotation))
+			tracker.dispatchImuSample(rotation = AXES_OFFSET * event.data.rotation)
 		}.launchIn(receiver.context.scope)
 
 		receiver.packetEvents.onPacket<RotationData> { event ->
 			val tracker = receiver.getTracker(event.data.sensorId) ?: return@onPacket
-			tracker.context.dispatch(TrackerActions.SetRotation(rotation = AXES_OFFSET * event.data.rotation))
+			tracker.dispatchImuSample(rotation = AXES_OFFSET * event.data.rotation)
 		}.launchIn(receiver.context.scope)
 
 		receiver.packetEvents.onPacket<RotationAndAccel> { event ->
 			val tracker = receiver.getTracker(event.data.sensorId) ?: return@onPacket
 			val protocolVersion = receiver.getDevice()?.context?.state?.value?.protocolVersion ?: return@onPacket
-			tracker.context.dispatch(TrackerActions.SetRotation(rotation = AXES_OFFSET * event.data.rotation, acceleration = getCorrectedAcceleration(event.data.acceleration, protocolVersion)))
+			tracker.dispatchImuSample(rotation = AXES_OFFSET * event.data.rotation, acceleration = getCorrectedAcceleration(event.data.acceleration, protocolVersion))
 		}.launchIn(receiver.context.scope)
 
 		receiver.packetEvents.onPacket<Accel> { event ->
@@ -416,7 +421,17 @@ class SensorRotationBehaviour : UDPConnectionBehaviour {
 
 		receiver.packetEvents.onPacket<Rotation2> { event ->
 			val tracker = receiver.getTracker(event.data.sensorId) ?: return@onPacket
-			tracker.context.dispatch(TrackerActions.SetRotation(rotation = AXES_OFFSET * event.data.rotation))
+			tracker.dispatchImuSample(rotation = AXES_OFFSET * event.data.rotation)
+		}.launchIn(receiver.context.scope)
+
+		receiver.packetEvents.onPacket<RawMagnetometer> { event ->
+			val tracker = receiver.getTracker(event.data.sensorId) ?: return@onPacket
+			// Streamed without being used by the tracker: the server can fuse it
+			if (!tracker.context.state.value.hostMagCapable) {
+				tracker.context.dispatch(TrackerActions.SetFirmwareMagStatus(MagnetometerStatus.DISABLED))
+			}
+			val raw = event.data
+			tracker.dispatchImuSample(magnetometer = Vector3(raw.x.toFloat(), raw.y.toFloat(), raw.z.toFloat()))
 		}.launchIn(receiver.context.scope)
 	}
 }

@@ -127,6 +127,9 @@ enum class PacketType(val id: Int) {
 	PACKET_BUNDLE(100),
 	PACKET_BUNDLE_COMPACT(101),
 	PROTOCOL_CHANGE(200),
+
+	/** Not a SlimeVR packet: Slime Motion Tracker's ESP firmware extension, see [RawMagnetometer]. */
+	RAW_MAGNETOMETER(210),
 	;
 
 	companion object {
@@ -392,6 +395,17 @@ data class MagnetometerAccuracy(override val sensorId: Int = 0, val accuracy: Fl
 	}
 }
 
+/**
+ * A raw magnetometer sample: chip axes, raw counts, uncalibrated. Not part of the SlimeVR
+ * protocol: Slime Motion Tracker's patched ESP firmware sends it (packet 210) next to its 6-axis
+ * rotation, which does not use the magnetometer. The server fuses it (see `tracker/magnetometer`).
+ */
+data class RawMagnetometer(override val sensorId: Int = 0, val x: Int = 0, val y: Int = 0, val z: Int = 0) : SensorSpecificPacket {
+	companion object {
+		fun read(src: Source) = RawMagnetometer(src.readU8(), src.readShort().toInt(), src.readShort().toInt(), src.readShort().toInt())
+	}
+}
+
 data class SignalStrength(override val sensorId: Int = 0, val signal: Int = 0) : SensorSpecificPacket {
 	companion object {
 		fun read(src: Source): SignalStrength {
@@ -524,6 +538,7 @@ fun readPacket(type: PacketType, src: Source): UDPPacket = when (type) {
 	PacketType.PACKET_BUNDLE -> PacketBundle.read(src)
 	PacketType.PACKET_BUNDLE_COMPACT -> PacketBundleCompact.read(src)
 	PacketType.PROTOCOL_CHANGE -> ProtocolChange.read(src)
+	PacketType.RAW_MAGNETOMETER -> RawMagnetometer.read(src)
 	else -> throw UnsupportedOperationException("Inbound support not implemented for ${type::class.simpleName}")
 }
 

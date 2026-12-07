@@ -42,10 +42,10 @@ class MagBehaviour(
 	}
 
 	/**
-	 * HID trackers cannot be told to switch their magnetometer, but those that stream it without
-	 * using it are fused on the server: the per-tracker toggle is the choice for that.
+	 * Trackers that stream their magnetometer without using it are fused on the server: the
+	 * per-tracker toggle is the choice for that, the global one works through the setting itself.
 	 */
-	private fun setHIDTrackerMag(tracker: Tracker, enable: Boolean): Boolean {
+	private fun setHostFusedTrackerMag(tracker: Tracker, enable: Boolean): Boolean {
 		if (!tracker.context.state.value.hostMagCapable) return false
 		tracker.context.dispatch(TrackerActions.SetHostMagChoice(enable))
 		return true
@@ -71,12 +71,10 @@ class MagBehaviour(
 				appContext.server.context.state.value.trackers.values.forEach { tracker ->
 					val state = tracker.context.state.value
 					if (state.magStatus == MagnetometerStatus.NOT_SUPPORTED) return@forEach
+					// Server-fused trackers follow the global setting themselves
+					if (state.hostMagCapable) return@forEach
 					when (state.origin) {
 						DeviceOrigin.UDP -> setUDPTrackerMag(state.id, state.deviceId, enable)
-
-						// Server-fused HID trackers follow the global setting themselves
-						DeviceOrigin.HID -> Unit
-
 						else -> Unit
 					}
 				}
@@ -87,6 +85,11 @@ class MagBehaviour(
 			val tracker = appContext.server.getTracker(trackerId) ?: return@onRpc
 			val trackerState = tracker.context.state.value
 			if (trackerState.magStatus == MagnetometerStatus.NOT_SUPPORTED) return@onRpc
+
+			if (setHostFusedTrackerMag(tracker, enable)) {
+				receiver.sendRpc(MagToggleResponse(trackerId = trackerId.toUShort(), enable = enable), txId)
+				return@onRpc
+			}
 
 			when (trackerState.origin) {
 				DeviceOrigin.UDP -> {
@@ -107,9 +110,7 @@ class MagBehaviour(
 
 				DeviceOrigin.HID -> {
 					// Firmware that fuses the magnetometer itself cannot be switched over HID
-					val applied = setHIDTrackerMag(tracker, enable)
-					val state = if (applied) enable else trackerState.magStatus == MagnetometerStatus.ENABLED
-					receiver.sendRpc(MagToggleResponse(trackerId = trackerId.toUShort(), enable = state), txId)
+					receiver.sendRpc(MagToggleResponse(trackerId = trackerId.toUShort(), enable = trackerState.magStatus == MagnetometerStatus.ENABLED), txId)
 				}
 
 				else -> return@onRpc
