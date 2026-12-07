@@ -73,4 +73,14 @@ class HostMagStatusTest {
 		assertTrue(enabled.after(TrackerActions.SetHostMagStatus(HostMagStatus(HostMagPhase.LOCKED))).headingFromMagnetometer)
 		assertTrue(enabled.after(TrackerActions.SetHostMagStatus(HostMagStatus(HostMagPhase.DISTURBED))).headingFromMagnetometer)
 	}
+
+	@Test
+	fun lateStatusDoesNotOverwriteANewerOne() {
+		// A sample's status computed before a command, dispatched after the command's
+		val command = HostMagStatus(HostMagPhase.UNCALIBRATED, calibration = null, revision = 8)
+		val late = HostMagStatus(HostMagPhase.LOCKED, calibration = null, revision = 7)
+		assertEquals(HostMagPhase.UNCALIBRATED, hid.after(TrackerActions.SetHostMagStatus(command), TrackerActions.SetHostMagStatus(late)).hostMag.phase)
+		val newer = HostMagStatus(HostMagPhase.ACQUIRING, calibration = null, revision = 9)
+		assertEquals(HostMagPhase.ACQUIRING, hid.after(TrackerActions.SetHostMagStatus(command), TrackerActions.SetHostMagStatus(newer)).hostMag.phase)
+	}
 }

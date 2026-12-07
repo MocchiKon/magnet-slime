@@ -58,6 +58,9 @@ internal class MagCalibrator {
 
 	fun sampleCount() = bins.sumOf { it.size }
 
+	/** Samples per orientation bin, in the order of [binDirections]. */
+	fun binCounts() = IntArray(BIN_COUNT) { bins[it].size }
+
 	/** How much of the orientation range is covered, 0..1. Not every orientation is easy to reach. */
 	fun coverage(): Double = min(1.0, bins.count { it.size >= MIN_PER_BIN } / BINS_FOR_FULL_COVERAGE)
 
@@ -148,6 +151,12 @@ internal class MagCalibrator {
 
 		/** Raw readings are in the hundreds to thousands, the other unknowns around 1. */
 		private const val RAW_SCALE = 1e-3
+
+		/**
+		 * The direction of "up" in the sensor frame that each bin collects, unit vectors: the
+		 * faces, edges and corners of a cube, x then y then z running from -1 to 1.
+		 */
+		val binDirections: List<Vec3d> get() = directions.asList()
 
 		private val directions: Array<Vec3d> = buildList {
 			for (x in -1..1) {

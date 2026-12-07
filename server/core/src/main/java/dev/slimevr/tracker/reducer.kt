@@ -33,7 +33,8 @@ fun reduce(
 
 	is TrackerActions.SetFirmwareMagStatus -> state.copy(firmwareMagStatus = action.status).withFirmwareMagStatus()
 
-	is TrackerActions.SetHostMagStatus -> state.copy(hostMag = action.status)
+	// A status computed before the current one (on another thread) is dropped
+	is TrackerActions.SetHostMagStatus -> if (action.status.revision < state.hostMag.revision) state else state.copy(hostMag = action.status)
 
 	is TrackerActions.SetHostMagChoice -> state.copy(hostMagChoice = action.enabled).withHostMagStatus()
 

@@ -19,6 +19,7 @@ import dev.slimevr.tracker.behaviours.TrackerToSkeletonBehaviour
 import dev.slimevr.tracker.behaviours.TrackerTpsBehaviour
 import dev.slimevr.tracker.behaviours.TrackerYawResetSmoothingBehaviour
 import dev.slimevr.tracker.magnetometer.HostMagStatus
+import dev.slimevr.tracker.magnetometer.MagHeadingSettings
 import dev.slimevr.tracker.magnetometer.TrackerMagnetometer
 import dev.slimevr.util.isActive
 import io.github.axisangles.ktmath.Quaternion
@@ -240,7 +241,10 @@ class Tracker(
 				debugMiddleware = LoggingMiddleware(diffStyle = DiffStyle.MULTILINE),
 				name = "Tracker[$hardwareId]",
 			)
-			val magnetometer = TrackerMagnetometer(initialCalibration = trackerState.hostMag.calibration)
+			val magnetometer = TrackerMagnetometer(
+				initialCalibration = trackerState.hostMag.calibration,
+				settings = MagHeadingSettings(sensitivity = settings.context.state.value.data.trackersConfig.magSensitivity.toDouble()),
+			)
 			val tracker = Tracker(context = context, appContext, settings, magnetometer)
 			tracker.startObserving()
 			return tracker

@@ -43,6 +43,57 @@ data class HostMagStatus(
 	val calibration: MagCalibration? = null,
 	/** Orientation coverage of the collected samples, 0..1. */
 	val calibrationProgress: Float = 0f,
+	/**
+	 * Order of the snapshots of one [TrackerMagnetometer]: statuses are dispatched from the
+	 * tracker's input and from user commands, and a late one must not overwrite a newer one.
+	 */
+	val revision: Long = 0,
+)
+
+/** How the last guided calibration ([TrackerMagnetometer.startGuidedCalibration]) ended. */
+enum class GuidedCalibrationResult {
+	/** None was started since the server started. */
+	NONE,
+
+	/** Running: the user turns the tracker in every direction. */
+	RUNNING,
+
+	/** Enough orientations were covered and the new calibration is in use. */
+	SUCCEEDED,
+
+	/** Cancelled by the user, or the calibration was cleared meanwhile. */
+	CANCELLED,
+
+	/** Not enough orientations were covered in time ([TrackerMagnetometer.GUIDED_TIMEOUT]). */
+	TIMED_OUT,
+
+	/** The fusion was switched off or on meanwhile. */
+	INTERRUPTED,
+}
+
+/** Everything a user interface shows about the fusion of one tracker; see [TrackerMagnetometer.snapshot]. */
+class MagnetometerSnapshot(
+	val status: HostMagStatus,
+	val enabled: Boolean,
+	/** Orientation coverage of the collected samples, 0..1. */
+	val coverage: Double,
+	/** Samples per orientation bin, in the order of [MagCalibrator.binDirections]. */
+	val binCounts: IntArray,
+	val sampleCount: Int,
+	val guidedResult: GuidedCalibrationResult,
+	/** Seconds since the guided calibration got its first sample, 0 before. */
+	val guidedElapsed: Double,
+	/** Heading correction applied, radians about +Y. */
+	val headingCorrection: Double,
+	/** Learnt residual drift of the tracker's heading, rad/s. */
+	val driftRate: Double,
+	/** Field strength of the last sample relative to the calibration's, NaN before one. */
+	val fieldStrength: Double,
+	/** Inclination of the last sample's field, radians, NaN before one. */
+	val fieldDip: Double,
+	/** Direction of "up" in the sensor frame at the last orientation, null before one. */
+	val upInSensor: Vector3?,
+	val settings: MagHeadingSettings,
 )
 
 /**
@@ -65,7 +116,7 @@ data class HostMagStatus(
  */
 class TrackerMagnetometer(
 	initialCalibration: MagCalibration? = null,
-	private val settings: MagHeadingSettings = MagHeadingSettings(),
+	settings: MagHeadingSettings = MagHeadingSettings(),
 ) {
 	private val lock = Any()
 	private val calibrator = MagCalibrator()
@@ -75,7 +126,9 @@ class TrackerMagnetometer(
 	private var hasSamples = false
 	private var guided = false
 	private var guidedStart = Double.NaN
+	private var guidedResult = GuidedCalibrationResult.NONE
 	private var lastFitTime = Double.NEGATIVE_INFINITY
+	private var revision = 0L
 
 	// Orientation stream
 	private var lastSensor: Quaternion? = null
@@ -92,7 +145,14 @@ class TrackerMagnetometer(
 
 	private var lastStatus = HostMagStatus()
 
+	/** The current status, without publishing it (see [publishStatus]). */
 	val status: HostMagStatus get() = synchronized(lock) { computeStatus() }
+
+	/**
+	 * The current status, to dispatch into the tracker state: it carries a new revision, so that
+	 * a status computed earlier on another thread cannot overwrite it.
+	 */
+	fun publishStatus(): HostMagStatus = synchronized(lock) { nextStatus() }
 
 	/** Heading correction currently applied, radians about +Y. */
 	val headingCorrection: Double get() = synchronized(lock) { correction }
@@ -100,10 +160,21 @@ class TrackerMagnetometer(
 	/** Learnt residual drift of the tracker's heading, rad/s. */
 	val driftRate: Double get() = synchronized(lock) { filter.rate }
 
+	/** Tuning of the heading filter. A new value takes effect from the next sample; the filter keeps its state. */
+	var settings: MagHeadingSettings
+		get() = synchronized(lock) { filter.settings }
+		set(value) = synchronized(lock) { filter.settings = value }
+
+	/** Sets how strictly field disturbances are rejected, 0 (tolerant) to 1 (strict). */
+	fun setSensitivity(sensitivity: Double) = synchronized(lock) {
+		val value = sensitivity.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: return@synchronized
+		if (filter.settings.sensitivity != value) filter.settings = filter.settings.copy(sensitivity = value)
+	}
+
 	fun setEnabled(value: Boolean) = synchronized(lock) {
 		if (value == enabled) return@synchronized
 		enabled = value
-		guided = false
+		stopGuided(GuidedCalibrationResult.INTERRUPTED)
 		if (value) {
 			// The tracker's heading drifted while the correction was frozen: samples from before
 			// are in another frame
@@ -117,23 +188,58 @@ class TrackerMagnetometer(
 		}
 	}
 
-	/** Starts a guided calibration: collect samples from scratch until every direction is covered. */
-	fun startGuidedCalibration() = synchronized(lock) {
+	/**
+	 * Starts a guided calibration: collect samples from scratch until every direction is covered.
+	 * Returns false, doing nothing, while the fusion is off (it takes no samples then).
+	 */
+	fun startGuidedCalibration(): Boolean = synchronized(lock) {
+		if (!enabled) return@synchronized false
 		calibrator.clear()
 		guided = true
 		guidedStart = Double.NaN
+		guidedResult = GuidedCalibrationResult.RUNNING
+		true
 	}
 
-	fun cancelGuidedCalibration() = synchronized(lock) {
-		guided = false
+	/** Stops a running guided calibration; returns false if none was running. */
+	fun cancelGuidedCalibration(): Boolean = synchronized(lock) {
+		val running = guided
+		stopGuided(GuidedCalibrationResult.CANCELLED)
+		running
 	}
 
 	/** Forgets the calibration and the collected samples. The current correction is kept. */
 	fun clearCalibration() = synchronized(lock) {
 		calibrator.clear()
-		guided = false
+		stopGuided(GuidedCalibrationResult.CANCELLED)
 		anchor = null
 		filter.setCalibration(null)
+	}
+
+	private fun stopGuided(result: GuidedCalibrationResult) {
+		if (!guided) return
+		guided = false
+		guidedResult = result
+	}
+
+	/** Everything a user interface shows about this fusion, taken at once. */
+	fun snapshot(): MagnetometerSnapshot = synchronized(lock) {
+		val up = lastSensor?.let { it.toMat3d().tTimes(Vec3d.UP) }
+		MagnetometerSnapshot(
+			status = computeStatus(),
+			enabled = enabled,
+			coverage = calibrator.coverage(),
+			binCounts = calibrator.binCounts(),
+			sampleCount = calibrator.sampleCount(),
+			guidedResult = guidedResult,
+			guidedElapsed = if (guided && !guidedStart.isNaN() && !lastMagTime.isNaN()) lastMagTime - guidedStart else 0.0,
+			headingCorrection = correction,
+			driftRate = filter.rate,
+			fieldStrength = if (filter.calibration != null && filter.lastNorm > 0) filter.lastNorm else Double.NaN,
+			fieldDip = if (filter.calibration != null && filter.lastNorm > 0) filter.lastDip else Double.NaN,
+			upInSensor = up?.let { Vector3(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) },
+			settings = filter.settings,
+		)
 	}
 
 	/**
@@ -215,10 +321,10 @@ class TrackerMagnetometer(
 				calibrator.fit()?.let { fit ->
 					anchor = null
 					filter.setCalibration(fit)
-					guided = false
+					stopGuided(GuidedCalibrationResult.SUCCEEDED)
 				}
 			}
-			if (time - guidedStart > GUIDED_TIMEOUT) guided = false
+			if (time - guidedStart > GUIDED_TIMEOUT) stopGuided(GuidedCalibrationResult.TIMED_OUT)
 			return
 		}
 		val current = filter.calibration
@@ -284,7 +390,12 @@ class TrackerMagnetometer(
 			}
 		}
 		val progress = if (filter.calibration != null && !guided) 1f else calibrator.coverage().toFloat()
-		return HostMagStatus(phase, filter.calibration, progress)
+		return HostMagStatus(phase, filter.calibration, progress, revision)
+	}
+
+	private fun nextStatus(): HostMagStatus {
+		revision++
+		return computeStatus().also { lastStatus = it }
 	}
 
 	private fun statusIfChanged(): HostMagStatus? {
@@ -293,8 +404,7 @@ class TrackerMagnetometer(
 		// Progress is reported in 5 % steps, the rest on every change
 		val progressStep = (now.calibrationProgress * 20).toInt() != (last.calibrationProgress * 20).toInt()
 		if (now.phase == last.phase && now.calibration === last.calibration && !progressStep) return null
-		lastStatus = now
-		return now
+		return nextStatus()
 	}
 
 	companion object {

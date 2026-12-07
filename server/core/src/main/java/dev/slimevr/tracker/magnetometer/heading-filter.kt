@@ -150,9 +150,16 @@ private class SteadyOffsetWindow {
  *
  * Disturbances ("anti-mag"): samples whose field strength or inclination differ from the expected
  * ones, or whose heading the gyro cannot explain, are rejected; nearby ones are weighted down.
+ *
+ * Not thread safe: [TrackerMagnetometer] serializes every call.
  */
-internal class MagHeadingFilter(private val s: MagHeadingSettings = MagHeadingSettings()) {
+internal class MagHeadingFilter(settings: MagHeadingSettings = MagHeadingSettings()) {
 	enum class State { UNCALIBRATED, ACQUIRING, LOCKED, DISTURBED }
+
+	/** Tuning. May be replaced between samples (a setting changed): the filter state is kept. */
+	var settings = settings
+
+	private val s get() = settings
 
 	var calibration: MagCalibration? = null
 		private set

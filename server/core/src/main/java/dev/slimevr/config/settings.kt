@@ -24,7 +24,11 @@ data class TrackersConfig(
 	val trackerPort: Int = 6969, // Not in SolarXR
 	val globalMagEnabled: Boolean = true,
 	val timeoutDelay: Float = 15f,
+	/** Disturbance rejection of the server-side magnetometer fusion, 0 tolerant to 1 strict. Not in SolarXR. */
+	val magSensitivity: Float = DEFAULT_MAG_SENSITIVITY,
 )
+
+const val DEFAULT_MAG_SENSITIVITY = 0.5f
 
 @Serializable
 data class HidConfig(

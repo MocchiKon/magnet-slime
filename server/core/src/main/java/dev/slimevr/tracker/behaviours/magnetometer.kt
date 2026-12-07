@@ -31,12 +31,19 @@ class TrackerMagnetometerBehaviour(private val settings: Settings) : TrackerBeha
 			.onEach { receiver.context.dispatch(TrackerActions.SetGlobalMagEnabled(it)) }
 			.launchIn(receiver.context.scope)
 
+		// Applied live: the fusion keeps its state
+		settings.context.state
+			.map { it.data.trackersConfig.magSensitivity }
+			.distinctUntilChanged()
+			.onEach { receiver.magnetometer.setSensitivity(it.toDouble()) }
+			.launchIn(receiver.context.scope)
+
 		receiver.context.state
 			.map { it.hostMagEnabled }
 			.distinctUntilChanged()
 			.onEach { enabled ->
 				receiver.magnetometer.setEnabled(enabled)
-				receiver.context.dispatch(TrackerActions.SetHostMagStatus(receiver.magnetometer.status))
+				receiver.context.dispatch(TrackerActions.SetHostMagStatus(receiver.magnetometer.publishStatus()))
 			}
 			.launchIn(receiver.context.scope)
 
