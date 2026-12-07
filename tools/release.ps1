@@ -12,9 +12,6 @@
              magnet-slime-setup.exe       the installer (what users download)
              magnet-slime-win64.zip       the app without installing (includes Java)
              slimevr.jar                  the server alone
-             OpenJDK25U-jre_..._windows_hotspot_....zip, slimevr-openvr-driver-win64.zip,
-             vc_redist.x64.exe, slimevr-usb-drivers.zip
-                                          copies of the pinned components inside the installer
              release-manifest.json        versions, sources and SHA-256 of everything
              SHA256SUMS.txt
          and release-notes.md (the release's description).
@@ -53,7 +50,6 @@ if (-not $ToolsDir) { $ToolsDir = Join-Path (Split-Path -Parent $repo) 'tools' }
 $buildRoot = Join-Path $repo 'build\release'
 $appRoot = Join-Path $buildRoot 'app'
 $installerExe = Join-Path $buildRoot 'installer\magnet-slime-setup.exe'
-$cacheDir = Join-Path $ToolsDir 'release-cache'
 
 Import-Module (Join-Path $repo 'installer\Components.psm1') -Force
 
@@ -131,16 +127,9 @@ Copy-Item $installerExe (Join-Path $out 'magnet-slime-setup.exe')
 Copy-Item (Join-Path $appRoot 'magnet-slime-win64.zip') $out
 Copy-Item (Join-Path $appRoot 'magnet-slime\slimevr.jar') $out
 
+# The third-party components are inside the installer (and the JRE in the zip); the release only
+# records them in release-manifest.json and the notes, with their original download URLs.
 $components = (Get-ComponentManifest).components | Where-Object { -not ($_.PSObject.Properties['buildOnly'] -and $_.buildOnly) }
-foreach ($c in $components) {
-    $dir = Get-ComponentFiles -Id $c.id -CacheDir $cacheDir
-    if ($c.PSObject.Properties['releaseArchive']) {
-        New-Zip -SourceDir $dir -Zip (Join-Path $out $c.releaseArchive)
-    }
-    foreach ($f in $c.files) {
-        if ($f.PSObject.Properties['release'] -and $f.release) { Copy-Item (Join-Path $dir $f.path) $out }
-    }
-}
 
 $assets = @(Get-ChildItem -File $out | Sort-Object Name | ForEach-Object {
     [ordered]@{ name = $_.Name; size = $_.Length; sha256 = Get-FileSha256 $_.FullName }
@@ -193,7 +182,7 @@ To go back to official SlimeVR, uninstall magnet-slime (settings are kept) and i
 | magnet-slime (SlimeVR Server, GUI, bindings provider) | $Tag ($($commit.Substring(0, 8))), Electron $($appManifest.electronVersion) |
 $($componentLines -join "`n")
 
-The component files are the authors' own files (the USB drivers zipped from SlimeVR-Installer); ``SHA256SUMS.txt`` and ``release-manifest.json`` list the checksums and sources. Licenses: ``licenses`` folder of the app (SlimeVR's original LICENSE-MIT and LICENSE-APACHE).
+The installer contains the components unchanged, as published by their authors (the USB drivers as shipped by SlimeVR-Installer); ``release-manifest.json`` lists their versions, download URLs and SHA-256, ``SHA256SUMS.txt`` the SHA-256 of the release files. Licenses: ``licenses`` folder of the app (SlimeVR's original LICENSE-MIT and LICENSE-APACHE).
 $(if ($previous) { "`nChanges since ${previous}: https://github.com/$Repository/compare/$previous...$Tag" })
 "@
 [System.IO.File]::WriteAllText((Join-Path $buildRoot "$Tag-release-notes.md"), $notes, $utf8)

@@ -1,5 +1,5 @@
 {
-  "_comment": "Pinned third-party components of the Windows release. Every file is downloaded into the tools cache and checked against its SHA-256 before use; the release publishes copies of them. How to update: docs/fork/RELEASING.md.",
+  "_comment": "Pinned third-party components of the Windows release. Every file is downloaded into the tools cache and checked against its SHA-256 before use; the installer (and the app's jre folder) contain them, and release-manifest.json records their sources. How to update: docs/fork/RELEASING.md.",
   "components": [
     {
       "id": "jre",
@@ -10,7 +10,7 @@
       "upstreamUse": "SlimeVR-Installer (branch server-rewrite) downloads the same build into <install>/jre",
       "javaRuntimeVersion": "25.0.4+7-LTS",
       "files": [
-        { "path": "OpenJDK25U-jre_x64_windows_hotspot_25.0.4_7.zip", "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4%2B7/OpenJDK25U-jre_x64_windows_hotspot_25.0.4_7.zip", "size": 58474646, "sha256": "5b0d58f043f762fa3ee6cc12b6774b59b245cafdcb357e45ce61f822aa9a56cb", "release": true }
+        { "path": "OpenJDK25U-jre_x64_windows_hotspot_25.0.4_7.zip", "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4%2B7/OpenJDK25U-jre_x64_windows_hotspot_25.0.4_7.zip", "size": 58474646, "sha256": "5b0d58f043f762fa3ee6cc12b6774b59b245cafdcb357e45ce61f822aa9a56cb" }
       ]
     },
     {
@@ -22,7 +22,7 @@
       "homepage": "https://github.com/SlimeVR/SlimeVR-OpenVR-Driver",
       "upstreamUse": "SlimeVR-Installer (branch server-rewrite, update for rc6) installs this release",
       "files": [
-        { "path": "slimevr-openvr-driver-win64.zip", "url": "https://github.com/SlimeVR/SlimeVR-OpenVR-Driver/releases/download/v7.0.0-rc.3/slimevr-openvr-driver-win64.zip", "size": 910308, "sha256": "859d74c0e86204675eec208eeee9c69d7a6b7e0d6a08038f27e643088b380291", "release": true },
+        { "path": "slimevr-openvr-driver-win64.zip", "url": "https://github.com/SlimeVR/SlimeVR-OpenVR-Driver/releases/download/v7.0.0-rc.3/slimevr-openvr-driver-win64.zip", "size": 910308, "sha256": "859d74c0e86204675eec208eeee9c69d7a6b7e0d6a08038f27e643088b380291" },
         { "path": "LICENSE-MIT", "url": "https://raw.githubusercontent.com/SlimeVR/SlimeVR-OpenVR-Driver/e189960bd7fe48474c5f5b331b93511f682421d3/LICENSE-MIT", "size": 1092, "sha256": "2e346fcf6cade89094253b7e9b60dcd46487d317962face924e0719f06500fad" },
         { "path": "LICENSE-APACHE", "url": "https://raw.githubusercontent.com/SlimeVR/SlimeVR-OpenVR-Driver/e189960bd7fe48474c5f5b331b93511f682421d3/LICENSE-APACHE", "size": 11365, "sha256": "cf2f7e3362900c6c74e1d21a08075e66e92a6ee33e38e58008ffc9c8224d5d26" }
       ]
@@ -35,7 +35,7 @@
       "homepage": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
       "upstreamUse": "SlimeVR-Installer downloads the latest one from https://aka.ms/vc14/vc_redist.x64.exe; this is the file that link pointed to when pinned",
       "files": [
-        { "path": "vc_redist.x64.exe", "url": "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe", "size": 18863624, "sha256": "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9", "release": true }
+        { "path": "vc_redist.x64.exe", "url": "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe", "size": 18863624, "sha256": "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9" }
       ]
     },
     {
@@ -44,7 +44,6 @@
       "version": "SlimeVR-Installer f8dbfd20d384678586a4ec66bdb6d87e1ec2ba64 (CP210x 10.1.10.103, CH341SER 3.4.2014.08, CH343SER 1.5.2021.8)",
       "license": "Vendor drivers (Silicon Labs, WCH), redistributed as by SlimeVR-Installer",
       "homepage": "https://github.com/SlimeVR/SlimeVR-Installer/tree/server-rewrite/windows/web",
-      "releaseArchive": "slimevr-usb-drivers.zip",
       "files": [
         { "path": "CH341SER/CH341PT.DLL", "url": "https://raw.githubusercontent.com/SlimeVR/SlimeVR-Installer/f8dbfd20d384678586a4ec66bdb6d87e1ec2ba64/windows/web/CH341SER/CH341PT.DLL", "size": 6712, "sha256": "45494ce819c1b5c21abb72dc47a0ca36807e0ed74ce55b631da174c77a9b24db" },
         { "path": "CH341SER/CH341S64.SYS", "url": "https://raw.githubusercontent.com/SlimeVR/SlimeVR-Installer/f8dbfd20d384678586a4ec66bdb6d87e1ec2ba64/windows/web/CH341SER/CH341S64.SYS", "size": 59904, "sha256": "de6ca1ae927081ac622f99ab9c77b2127cbb2df597b4123a4aa2f3da52cd64d5" },

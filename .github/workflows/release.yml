@@ -1,6 +1,6 @@
-# magnet-slime Windows release: on a tag v<upstream version>-mag.<n>, builds the app, the
-# offline installer and the component copies with tools/release.ps1 and publishes them as a
-# GitHub release (normal, latest). See docs/fork/RELEASING.md.
+# magnet-slime Windows release: on a tag v<upstream version>-mag.<n>, builds the app and the
+# offline installer with tools/release.ps1 and publishes them as a GitHub release (normal,
+# latest). See docs/fork/RELEASING.md.
 
 name: magnet-slime release
 

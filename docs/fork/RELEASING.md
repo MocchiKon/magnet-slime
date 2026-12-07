@@ -53,7 +53,6 @@ the checkout.
 | `magnet-slime-setup.exe` | The offline installer (what users download) |
 | `magnet-slime-win64.zip` | The app without installing: Electron app, server jar, bindings provider, Java runtime, licenses. Unzip and run `slimevr.exe`; no SteamVR driver, USB drivers or firewall rules |
 | `slimevr.jar` | The server alone, as upstream attaches it |
-| `OpenJDK25U-jre_x64_windows_hotspot_25.0.4_7.zip`, `slimevr-openvr-driver-win64.zip`, `vc_redist.x64.exe`, `slimevr-usb-drivers.zip` | Copies of the pinned components inside the installer, as published by their authors |
 | `release-manifest.json` | Tag, commit, Electron version, every asset, every component (version, source URL, SHA-256) and every app file with its SHA-256 |
 | `SHA256SUMS.txt` | SHA-256 of every asset |
 
@@ -240,11 +239,12 @@ installer's branch for the JRE and driver it pins):
    JRE also `javaRuntimeVersion` (the `JAVA_RUNTIME_VERSION` in the JRE's `release` file); for the
    Visual C++ Redistributable resolve `https://aka.ms/vc14/vc_redist.x64.exe` to its versioned URL
    (`curl -sI`); for the USB drivers use the raw URLs of a newer SlimeVR-Installer commit.
-2. Update the table above and, for the JRE, the asset name in the assets table.
+2. Update the table above.
 3. `tools\release.ps1` (dry run) and `installer\test-installer.ps1`.
 
-A file can list `mirrors` (extra URLs tried in order), for example the copy attached to an earlier
-magnet-slime release, if a source disappears.
+Releases do not attach copies of these files. If a source disappears, a file can list `mirrors`
+(extra URLs tried in order); the old files are still in `<tools>\release-cache\` and inside every
+earlier `magnet-slime-setup.exe` (7-Zip opens it).
 
 ## Firmware releases
 
