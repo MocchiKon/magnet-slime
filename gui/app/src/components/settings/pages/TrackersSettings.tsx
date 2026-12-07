@@ -6,6 +6,7 @@ import {
 } from '@/components/settings/SettingRow';
 import { WrenchIcon } from '@/components/commons/icon/WrenchIcon';
 import { MagnetometerToggleSetting } from './components/MagnetometerToggleSetting';
+import { MagnetometerSensitivitySetting } from './components/MagnetometerSensitivitySetting';
 import { TimeoutSettings } from './components/TimeoutSettings';
 import { HIDSettings } from './components/HIDSettings';
 
@@ -20,6 +21,11 @@ export const trackersSettingsPage = defineSettingsPage({
           title: 'settings-general-tracker_mechanics-use_mag_on_all_trackers',
           description:
             'settings-general-tracker_mechanics-use_mag_on_all_trackers-description',
+        },
+        magSensitivity: {
+          title: 'settings-general-tracker_mechanics-mag_sensitivity',
+          description:
+            'settings-general-tracker_mechanics-mag_sensitivity-description',
         },
       },
     },
@@ -54,6 +60,9 @@ export function TrackersSettings() {
           <MagnetometerToggleSetting
             settingType="general"
             setting={groups.magnetometer.rows.useMagOnAllTrackers}
+          />
+          <MagnetometerSensitivitySetting
+            setting={groups.magnetometer.rows.magSensitivity}
           />
         </SettingsGroup>
 

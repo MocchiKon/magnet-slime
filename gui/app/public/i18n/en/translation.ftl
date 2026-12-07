@@ -677,6 +677,9 @@ settings-general-tracker_mechanics-use_mag_on_all_trackers = Use magnetometer on
 settings-general-tracker_mechanics-use_mag_on_all_trackers-description =
     Uses the magnetometer on all trackers that have a compatible firmware for it, reducing drift in stable magnetic environments.
     Can be disabled per tracker in the tracker's settings. <b>Please don't shut down any of the trackers while toggling this!</b>
+settings-general-tracker_mechanics-mag_sensitivity = Anti-disturbance sensitivity
+settings-general-tracker_mechanics-mag_sensitivity-description = Higher rejects magnetic disturbances (metal furniture, speakers) more aggressively. For trackers whose magnetometer SlimeVR fuses itself.
+settings-general-tracker_mechanics-mag_sensitivity-unavailable = Needs the magnet-slime SlimeVR server.
 settings-general-tracker_mechanics-trackers_over_usb = Trackers over USB
 settings-general-tracker_mechanics-trackers_over_usb-description =
     Enables receiving HID tracker data over USB. Make sure connected trackers have <b>connection over HID</b> enabled!
