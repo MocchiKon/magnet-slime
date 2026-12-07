@@ -1,0 +1,83 @@
+# magnet-slime Windows release: on a tag v<upstream version>-mag.<n>, builds the app, the
+# offline installer and the component copies with tools/release.ps1 and publishes them as a
+# GitHub release (normal, latest). See docs/fork/RELEASING.md.
+
+name: magnet-slime release
+
+on:
+  push:
+    tags: ["v*-mag.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v22.0.0-rc.6-mag.1"
+        required: true
+      publish:
+        description: "Publish the GitHub release (otherwise the assets are only kept as a workflow artifact)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build and publish (Windows)
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          submodules: recursive
+          # Earlier release tags, for the release notes
+          fetch-depth: 0
+      - name: Get tags
+        run: git fetch --tags origin --recurse-submodules=no --force
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: ".node-version"
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: "25"
+          distribution: "temurin"
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: Cache downloads (components, NSIS, Electron, pnpm store)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/magnet-slime-tools/release-cache
+            ${{ runner.temp }}/magnet-slime-tools/electron-cache
+            ${{ runner.temp }}/magnet-slime-tools/electron-builder-cache
+            ${{ runner.temp }}/magnet-slime-tools/pnpm-store
+          key: magnet-slime-release-${{ hashFiles('installer/components.json', 'pnpm-lock.yaml') }}
+          restore-keys: magnet-slime-release-
+      - name: Build and publish
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          # pnpm, its store, the Electron caches and the component downloads go to the tools folder
+          $tools = Join-Path $env:RUNNER_TEMP 'magnet-slime-tools'
+          $publish = $env:PUBLISH -eq 'true'
+          & .\tools\release.ps1 -Tag $env:RELEASE_TAG -ToolsDir $tools -Repository $env:GITHUB_REPOSITORY -Publish:$publish
+      - name: Keep the assets as a workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: magnet-slime-${{ env.RELEASE_TAG }}
+          path: |
+            build/release/${{ env.RELEASE_TAG }}/
+            build/release/${{ env.RELEASE_TAG }}-release-notes.md
+          if-no-files-found: ignore
+          retention-days: 7

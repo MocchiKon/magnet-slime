@@ -9,6 +9,8 @@ on:
 
 jobs:
   generate-manifest:
+    # Upstream's updater manifest; not for forks
+    if: ${{ github.repository == 'SlimeVR/SlimeVR-Server' }}
     runs-on: ubuntu-22.04
 
     steps:

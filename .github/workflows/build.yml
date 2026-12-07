@@ -3,7 +3,8 @@ name: SlimeVR Full Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    # v*-mag.* are magnet-slime releases, built by release.yml
+    tags: ["v*", "!v*-mag.*"]
   pull_request:
   workflow_dispatch:
 
