@@ -80,10 +80,7 @@ export function SettingSelectorMobile() {
       label: l10n.getString('settings-sidebar-logs'),
       url: '/settings/logs',
     },
-    {
-      label: l10n.getString('settings-sidebar-firmware-tool'),
-      url: '/settings/firmware-tool',
-    },
+    // magnet-slime: no firmware tool, it builds official firmware on SlimeVR's build server
     ...(vrcConfigState?.isSupported
       ? [
           {

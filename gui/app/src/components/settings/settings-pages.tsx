@@ -45,10 +45,6 @@ import {
 } from './pages/AdvancedSettings';
 
 import {
-  firmwareToolSettingsPage,
-  FirmwareToolSettings,
-} from '@/components/firmware-tool/FirmwareTool';
-import {
   vrcWarningsSettingsPage,
   VRCWarningsPage,
 } from '@/components/vrc/VRCWarningsPage';
@@ -75,7 +71,7 @@ export const settingsPages: SettingsPageRoute[] = [
   { page: vmcSettingsPage, element: <VMCSettings /> },
   { page: serialSettingsPage, element: <Serial /> },
   { page: logsSettingsPage, element: <LogsSettings /> },
-  { page: firmwareToolSettingsPage, element: <FirmwareToolSettings /> },
+  // magnet-slime: no firmware tool, it builds official firmware on SlimeVR's build server
   { page: vrcWarningsSettingsPage, element: <VRCWarningsPage /> },
   { page: advancedSettingsPage, element: <AdvancedSettings /> },
 ];

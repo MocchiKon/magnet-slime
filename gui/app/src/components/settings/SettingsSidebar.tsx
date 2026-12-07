@@ -86,10 +86,7 @@ export function SettingsSidebar() {
         <div className="flex flex-col gap-1">
           <SettingsLink to="/settings/serial" id="settings-sidebar-serial" />
           <SettingsLink to="/settings/logs" id="settings-sidebar-logs" />
-          <SettingsLink
-            to="/settings/firmware-tool"
-            id="settings-sidebar-firmware-tool"
-          />
+          {/* magnet-slime: no firmware tool, it builds official firmware on SlimeVR's build server */}
           {vrcConfigState?.isSupported && (
             <SettingsLink
               to="/settings/vrc-warnings"

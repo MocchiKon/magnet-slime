@@ -42,7 +42,6 @@ import {
 import { useBreakpoint } from './hooks/breakpoint';
 import { VRModePage } from './components/vr-mode/VRModePage';
 import { error, log } from './utils/logging';
-import { FirmwareToolSettings } from './components/firmware-tool/FirmwareTool';
 import { AppLayout } from './AppLayout';
 import { Preload } from './components/Preload';
 import { useDiscordPresence } from './hooks/discord-presence';
@@ -196,7 +195,7 @@ function AppRoutes() {
             <Route path="quiz/runtime" element={<QuizRuntimeQuestion />} />
             <Route path="quiz/mocap-pos" element={<QuizMocapPosQuestion />} />
             <Route path="dongle" element={<DonglePage />} />
-            <Route path="firmware-tool" element={<FirmwareToolSettings />} />
+            {/* magnet-slime: no firmware tool, it builds official firmware on SlimeVR's build server */}
             <Route path="add-trackers" element={<AddTrackersPage />} />
             <Route path="connect-trackers" element={<ConnectTrackersPage />} />
             <Route path="trackers-assign" element={<TrackersAssignPage />} />
