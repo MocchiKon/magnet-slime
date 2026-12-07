@@ -35,7 +35,8 @@ import { TrackerCard } from './TrackerCard';
 import { TrackerImuGraphs } from './TrackerImuGraphs';
 import { Quaternion } from 'three';
 import { useAppContext } from '@/hooks/app';
-import { MagnetometerToggleSetting } from '@/components/settings/pages/components/MagnetometerToggleSetting';
+import { TrackerMagnetometerSection } from '@/components/magnetometer/TrackerMagnetometerSection';
+import { trackerInactive } from '@/components/magnetometer/magnetometer-state';
 import { checkForUpdate } from '@/hooks/firmware-update';
 import { Tooltip } from '@/components/commons/Tooltip';
 import { roundVector3, Vector3Object, Vector3ToVec3fT } from '@/maths/vector3';
@@ -435,6 +436,15 @@ export function TrackerSettingsPage() {
             <Typography variant="main-title">
               {l10n.getString('tracker-settings-title')}
             </Typography>
+            {tracker?.tracker.info?.isImu && (
+              <div className="mt-3">
+                <TrackerMagnetometerSection
+                  trackerId={tracker.tracker.trackerId}
+                  firmwareMagnetometer={tracker.tracker.info?.magnetometer}
+                  connected={!trackerInactive(tracker.tracker.status)}
+                />
+              </div>
+            )}
             <div className="flex flex-col gap-2 w-full mt-3">
               <Typography variant="section-title">
                 {l10n.getString('tracker-settings-assignment_section')}
@@ -516,14 +526,6 @@ export function TrackerSettingsPage() {
                 </div>
               </div>
             )}
-            {tracker?.tracker.info?.isImu &&
-              tracker?.tracker.info?.magnetometer !==
-                MagnetometerStatus.NOT_SUPPORTED && (
-                <MagnetometerToggleSetting
-                  settingType="tracker"
-                  trackerId={tracker.tracker.trackerId}
-                />
-              )}
             {!!tracker?.tracker.position && (
               <div className="flex flex-col gap-2 w-full mt-3">
                 <Typography

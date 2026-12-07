@@ -21,13 +21,25 @@ interface MagnetometerToggleForm {
 }
 
 type MagnetometerToggleSettingProps =
-  | { settingType: 'general'; setting: SettingDef; trackerId?: undefined }
-  | { settingType: 'tracker'; trackerId: number; setting?: undefined };
+  | {
+      settingType: 'general';
+      setting: SettingDef;
+      trackerId?: undefined;
+      embedded?: undefined;
+    }
+  | {
+      settingType: 'tracker';
+      trackerId: number;
+      setting?: undefined;
+      /** Only the toggle (and its description when [embedded] is 'with-description'), for the tracker's magnetometer section. */
+      embedded?: 'toggle' | 'with-description';
+    };
 
 export function MagnetometerToggleSetting({
   trackerId,
   settingType,
   setting,
+  embedded,
 }: MagnetometerToggleSettingProps) {
   const { l10n } = useLocalization();
   const { sendRPCPacket, useRPCPacket, useConnectedEffect } = useWebsocketAPI();
@@ -90,6 +102,38 @@ export function MagnetometerToggleSetting({
     (next) => setValue('magToggle', next)
   );
 
+  const description = (
+    <Localized
+      id="tracker-settings-use_mag-description"
+      elems={{
+        b: <b />,
+        magSetting: <Link to="/settings/trackers" className="underline" />,
+      }}
+    >
+      <Typography whitespace="whitespace-pre-line" />
+    </Localized>
+  );
+
+  const toggle = (
+    <CheckBox
+      variant="toggle"
+      outlined
+      loading={waitingMag}
+      disabled={!globalToggle}
+      name="magToggle"
+      control={control}
+      label={l10n.getString('tracker-settings-use_mag-label')}
+    />
+  );
+
+  if (embedded)
+    return (
+      <div className="flex flex-col gap-2 min-w-0">
+        <div className="flex">{toggle}</div>
+        {embedded === 'with-description' && description}
+      </div>
+    );
+
   return settingType === 'general' ? (
     <SettingRow
       setting={setting}
@@ -119,26 +163,8 @@ export function MagnetometerToggleSetting({
       <Typography variant="section-title">
         {l10n.getString('tracker-settings-use_mag')}
       </Typography>
-      <Localized
-        id="tracker-settings-use_mag-description"
-        elems={{
-          b: <b />,
-          magSetting: <Link to="/settings/trackers" className="underline" />,
-        }}
-      >
-        <Typography whitespace="whitespace-pre-line" />
-      </Localized>
-      <div className="flex">
-        <CheckBox
-          variant="toggle"
-          outlined
-          loading={waitingMag}
-          disabled={!globalToggle}
-          name="magToggle"
-          control={control}
-          label={l10n.getString('tracker-settings-use_mag-label')}
-        />
-      </div>
+      {description}
+      <div className="flex">{toggle}</div>
     </div>
   );
 }

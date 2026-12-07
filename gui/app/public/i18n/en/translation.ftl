@@ -367,6 +367,63 @@ tracker-settings-use_mag-description =
 
     You need to allow magnetometer usage first, <magSetting>click here to go to the setting</magSetting>.
 tracker-settings-use_mag-label = Allow magnetometer
+## Tracker magnetometer section (server-side magnetometer fusion of this fork)
+tracker-settings-magnetometer = Magnetometer
+tracker-settings-magnetometer-state-none = This tracker has no magnetometer.
+tracker-settings-magnetometer-state-off-global = The magnetometer is off for all trackers. <magSetting>Turn it on in the tracker settings</magSetting>.
+tracker-settings-magnetometer-state-off-tracker = The magnetometer is off for this tracker.
+tracker-settings-magnetometer-state-on_tracker = This tracker fuses its magnetometer itself. SlimeVR only switches it on or off.
+tracker-settings-magnetometer-state-waiting = Waiting for magnetometer data from the tracker.
+tracker-settings-magnetometer-state-uncalibrated = Not calibrated yet. The tracker calibrates itself while it is turned in every direction; the guided calibration below is quicker.
+tracker-settings-magnetometer-state-calibrating = Guided calibration running.
+tracker-settings-magnetometer-state-acquiring = Calibrated. Waiting for a clean magnetic field to take the heading.
+tracker-settings-magnetometer-state-locked = The magnetometer holds the tracker's heading: it does not drift.
+tracker-settings-magnetometer-state-disturbed = The magnetic field is disturbed here (metal, speakers, a phone?). Meanwhile the heading follows the gyroscope and the learnt drift.
+tracker-settings-magnetometer-calibration = Calibration
+# $residual: fit error, percent. $dip: inclination of the field, degrees
+tracker-settings-magnetometer-calibration-value = Fit error { NUMBER($residual, maximumFractionDigits: 1) }%, inclination { NUMBER($dip, maximumFractionDigits: 1) }°
+# $coverage: percent
+tracker-settings-magnetometer-calibration-none = None yet ({ NUMBER($coverage, maximumFractionDigits: 0) }% of the orientations covered)
+tracker-settings-magnetometer-drift = Learnt drift
+tracker-settings-magnetometer-drift-value = { NUMBER($value, maximumFractionDigits: 2) }°/min
+tracker-settings-magnetometer-correction = Heading correction
+tracker-settings-magnetometer-degrees = { NUMBER($value, maximumFractionDigits: 1) }°
+tracker-settings-magnetometer-field = Field now
+# $strength: percent of the calibrated field strength. $dip: degrees
+tracker-settings-magnetometer-field-value = { NUMBER($strength, maximumFractionDigits: 0) }% strength, inclination { NUMBER($dip, maximumFractionDigits: 1) }°
+tracker-settings-magnetometer-percent = { NUMBER($value, maximumFractionDigits: 0) }%
+tracker-settings-magnetometer-percent-precise = { NUMBER($value, maximumFractionDigits: 1) }%
+tracker-settings-magnetometer-number = { NUMBER($value) }
+tracker-settings-magnetometer-orientations = Orientations covered
+tracker-settings-magnetometer-orientations-value = { $covered } / { $total }
+tracker-settings-magnetometer-samples = Samples
+tracker-settings-magnetometer-fit_error = Fit error
+tracker-settings-magnetometer-guided-title-ready = Guided calibration
+tracker-settings-magnetometer-guided-title-running = Collecting samples
+tracker-settings-magnetometer-guided-title-succeeded = Calibration saved
+tracker-settings-magnetometer-guided-title-stopped = Stopped
+tracker-settings-magnetometer-guided-help-ready = Start, then turn the tracker in every direction until the bar is full (about a minute). The tracker also calibrates itself slowly while worn.
+tracker-settings-magnetometer-guided-help-running = Hold the tracker away from metal and slowly turn it in every direction: upside down, on each side, figure eights. Bring each dot of the sphere to the top, under the arrow.
+tracker-settings-magnetometer-guided-help-succeeded = The calibration is saved for this tracker. Put it back on and do a quick reset.
+tracker-settings-magnetometer-guided-help-timed_out = Not enough orientations were covered in time. Start again and turn the tracker more slowly, in every direction.
+tracker-settings-magnetometer-guided-help-stopped = The calibration stopped before enough orientations were covered. The calibration in use, if any, is kept.
+tracker-settings-magnetometer-calibrate = Calibrate
+tracker-settings-magnetometer-recalibrate = Recalibrate
+tracker-settings-magnetometer-cancel = Cancel
+tracker-settings-magnetometer-done = Done
+tracker-settings-magnetometer-clear = Clear calibration
+tracker-settings-magnetometer-clear-modal-title = Clear the magnetometer calibration?
+tracker-settings-magnetometer-clear-modal-description = The tracker forgets its magnetometer calibration and collects samples again: turn it in every direction, or use the guided calibration. Its heading does not jump.
+tracker-settings-magnetometer-clear-modal-cancel = Cancel
+tracker-settings-magnetometer-clear-modal-confirm = Clear calibration
+tracker-settings-magnetometer-error = { $error ->
+    [NOT_RUNNING] Turn the magnetometer on for this tracker first.
+    [NOT_SERVER_FUSED] SlimeVR does not fuse this tracker's magnetometer.
+    [NOT_CALIBRATING] No calibration is running.
+    [DISCONNECTED] Not connected to the server.
+    [TIMEOUT] The server did not answer.
+   *[other] The server refused the command ({ $error }).
+}
 # The .<name> means it's an attribute and it's related to the top key.
 # In this case that is the settings for the assignment section.
 tracker-settings-bone_offset_section = Bone offset
