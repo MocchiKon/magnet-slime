@@ -43,11 +43,11 @@ class MagBehaviour(
 
 	/**
 	 * HID trackers cannot be told to switch their magnetometer, but those that stream it without
-	 * using it are fused on the server: the toggle switches that.
+	 * using it are fused on the server: the per-tracker toggle is the choice for that.
 	 */
 	private fun setHIDTrackerMag(tracker: Tracker, enable: Boolean): Boolean {
 		if (!tracker.context.state.value.hostMagCapable) return false
-		tracker.context.dispatch(TrackerActions.SetMagStatus(if (enable) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED))
+		tracker.context.dispatch(TrackerActions.SetHostMagChoice(enable))
 		return true
 	}
 
@@ -73,7 +73,10 @@ class MagBehaviour(
 					if (state.magStatus == MagnetometerStatus.NOT_SUPPORTED) return@forEach
 					when (state.origin) {
 						DeviceOrigin.UDP -> setUDPTrackerMag(state.id, state.deviceId, enable)
-						DeviceOrigin.HID -> setHIDTrackerMag(tracker, enable)
+
+						// Server-fused HID trackers follow the global setting themselves
+						DeviceOrigin.HID -> Unit
+
 						else -> Unit
 					}
 				}
@@ -131,7 +134,7 @@ class MagBehaviour(
 			receiver.sendRpc(
 				MagToggleResponse(
 					trackerId = trackerId.toUShort(),
-					enable = trackerState.magStatus == MagnetometerStatus.ENABLED,
+					enable = if (trackerState.hostMagCapable) trackerState.hostMagChoice != false else trackerState.magStatus == MagnetometerStatus.ENABLED,
 				),
 				txId,
 			)

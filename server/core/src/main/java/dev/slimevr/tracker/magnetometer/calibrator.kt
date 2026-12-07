@@ -28,7 +28,7 @@ import kotlin.math.sqrt
  * crowd out the others. Each bin keeps its most recent samples.
  */
 internal class MagCalibrator {
-	private class Sample(val rotation: Mat3d, val raw: Vec3d)
+	private class Sample(val rotation: Mat3d, val raw: Vec3d, val time: Double)
 
 	private val bins = Array(BIN_COUNT) { ArrayDeque<Sample>() }
 	private val lastAdded = DoubleArray(BIN_COUNT) { Double.NEGATIVE_INFINITY }
@@ -40,8 +40,15 @@ internal class MagCalibrator {
 		if (time - lastAdded[bin] < MIN_SPACING) return
 		lastAdded[bin] = time
 		val samples = bins[bin]
-		samples.addLast(Sample(rotation, raw))
+		samples.addLast(Sample(rotation, raw, time))
 		while (samples.size > PER_BIN) samples.removeFirst()
+	}
+
+	/** Forgets samples taken before [time]. */
+	fun dropOlderThan(time: Double) {
+		for (samples in bins) {
+			while (samples.isNotEmpty() && samples.first().time < time) samples.removeFirst()
+		}
 	}
 
 	fun clear() {

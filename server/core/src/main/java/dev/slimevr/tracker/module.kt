@@ -96,6 +96,10 @@ data class TrackerState(
 	val firmwareMagStatus: MagnetometerStatus = MagnetometerStatus.NOT_SUPPORTED,
 	/** Server-side magnetometer fusion, for trackers that send raw samples without using them. */
 	val hostMag: HostMagStatus = HostMagStatus(),
+	/** The user's choice for this tracker's server-side fusion; null: not chosen (on). */
+	val hostMagChoice: Boolean? = null,
+	/** The global magnetometer setting, mirrored here like [StayAlignedData.enabled]. */
+	val globalMagEnabled: Boolean = false,
 ) {
 	val fromVR = origin == DeviceOrigin.DRIVER || origin == DeviceOrigin.VRC
 	val isHmd = fromVR && intendedBodyPart == BodyPart.HEAD
@@ -116,10 +120,13 @@ data class TrackerState(
 	 * not drift and needs no drift correction of its own (Stay Aligned).
 	 */
 	val headingFromMagnetometer
-		get() = if (hostMagCapable) {
-			magStatus == MagnetometerStatus.ENABLED && hostMag.phase.locksHeading
-		} else {
-			magStatus == MagnetometerStatus.ENABLED
+		get() = when {
+			hostMagCapable -> hostMagEnabled && hostMag.phase.locksHeading
+
+			// Fused on the tracker; unknown until the firmware has reported it
+			origin == DeviceOrigin.HID -> firmwareMagStatus == MagnetometerStatus.ENABLED
+
+			else -> magStatus == MagnetometerStatus.ENABLED
 		}
 }
 
@@ -131,12 +138,13 @@ sealed interface TrackerActions {
 	data class Update(val transform: TrackerState.() -> TrackerState) : TrackerActions
 	data class SetMagStatus(val status: MagnetometerStatus) : TrackerActions
 
-	/**
-	 * The firmware reported its magnetometer status. [defaultEnabled] is the choice for a tracker
-	 * the user has not set one for yet (the global magnetometer setting).
-	 */
-	data class SetFirmwareMagStatus(val status: MagnetometerStatus, val defaultEnabled: Boolean) : TrackerActions
+	/** The firmware (HID) reported its magnetometer status. */
+	data class SetFirmwareMagStatus(val status: MagnetometerStatus) : TrackerActions
 	data class SetHostMagStatus(val status: HostMagStatus) : TrackerActions
+
+	/** The user's per-tracker choice for the server-side fusion. */
+	data class SetHostMagChoice(val enabled: Boolean?) : TrackerActions
+	data class SetGlobalMagEnabled(val enabled: Boolean) : TrackerActions
 	data class SetStatus(val status: TrackerStatus) : TrackerActions
 	data class SetDriverName(val driverName: String?) : TrackerActions
 	data class SetRotation(val rotation: Quaternion? = null, val acceleration: Vector3? = null, val magnetometer: Vector3? = null, val position: Vector3? = null, val increaseTps: Boolean = true) : TrackerActions
@@ -197,6 +205,7 @@ class Tracker(
 				intendedBodyPart = intendedBodyPart,
 				boneOffsets = intendedBodyPart?.let { part -> intendedBoneOffset?.let { offset -> mapOf(part to offset) } } ?: emptyMap(),
 				stayAlignedData = DEFAULT_STATE.stayAlignedData.copy(enabled = settings.context.state.value.data.stayAlignedConfig.enabled),
+				globalMagEnabled = settings.context.state.value.data.trackersConfig.globalMagEnabled,
 			)
 			val trackerState = if (savedConfig != null) {
 				TrackerConfigBehaviour.restoreFromConfig(baseState, savedConfig, settings.context.state.value.data.resetsConfig.saveMountingReset)
@@ -215,7 +224,7 @@ class Tracker(
 				TrackerMotionDetectionBehaviour(),
 				TrackerToSkeletonBehaviour(),
 				TrackerStayAlignedBehaviour(settings, appContext.config.userConfig),
-				TrackerMagnetometerBehaviour(),
+				TrackerMagnetometerBehaviour(settings),
 			)
 			val context = Context.create(
 				initialState = trackerState,

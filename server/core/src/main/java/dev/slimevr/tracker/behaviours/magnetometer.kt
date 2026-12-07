@@ -1,5 +1,6 @@
 package dev.slimevr.tracker.behaviours
 
+import dev.slimevr.config.Settings
 import dev.slimevr.logging.AppLogger
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.TrackerActions
@@ -22,8 +23,14 @@ private val DISTURBANCE_LOG_INTERVAL = 30.seconds
  * Runs the server-side magnetometer fusion of a tracker when it is enabled for it and its firmware
  * streams raw samples, and logs what the fusion does.
  */
-class TrackerMagnetometerBehaviour : TrackerBehaviour {
+class TrackerMagnetometerBehaviour(private val settings: Settings) : TrackerBehaviour {
 	override fun observe(receiver: Tracker) {
+		settings.context.state
+			.map { it.data.trackersConfig.globalMagEnabled }
+			.distinctUntilChanged()
+			.onEach { receiver.context.dispatch(TrackerActions.SetGlobalMagEnabled(it)) }
+			.launchIn(receiver.context.scope)
+
 		receiver.context.state
 			.map { it.hostMagEnabled }
 			.distinctUntilChanged()

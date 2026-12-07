@@ -207,6 +207,9 @@ internal class MagHeadingFilter(private val s: MagHeadingSettings = MagHeadingSe
 	/** The heading is known and not waiting for a restart check. */
 	val hasHeading get() = initialized && !verifying
 
+	/** Checking a possible restart or relocking after a glitch: the heading may be off right now. */
+	val unsettled get() = verifying || relocking
+
 	val headingSigma get() = sqrt(p[0][0])
 
 	/** Uses a new calibration from scratch: the heading is acquired again. */
@@ -326,7 +329,9 @@ internal class MagHeadingFilter(private val s: MagHeadingSettings = MagHeadingSe
 			if (fieldOk && angularSpeed <= s.maxAngularSpeed) verify.add(innovation, dt)
 			if (verify.time >= s.verifyTime) {
 				val offset = verify.mean()
-				if (abs(offset) > s.restartTolerance) jump(offset, s.magSigma, smooth = false)
+				// Glided: if this was not a restart but a strongly bent field, the error at least
+				// does not arrive as a snap
+				if (abs(offset) > s.restartTolerance) jump(offset, s.magSigma)
 				verifying = false
 			} else if (verifyWait > s.verifyMaxWait) {
 				verifying = false

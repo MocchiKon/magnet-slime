@@ -12,7 +12,6 @@ class HIDSensorInfoBehaviour : HIDReceiverBehaviour {
 			if (packet.sensorId != 0) return@on
 			val tracker = receiver.getTracker(packet.hidId) ?: return@on
 			val bodyPart = packet.defaultBodyPosition.takeIf { it != 0 }?.let { BodyPart.fromValue(it.toUByte()) }
-			val globalMagEnabled = receiver.appContext.config.settings.context.state.value.data.trackersConfig.globalMagEnabled
 			tracker.context.dispatchAll(
 				listOf(
 					TrackerActions.Update {
@@ -22,7 +21,7 @@ class HIDSensorInfoBehaviour : HIDReceiverBehaviour {
 							intendedBodyPart = bodyPart ?: intendedBodyPart,
 						)
 					},
-					TrackerActions.SetFirmwareMagStatus(packet.magStatus, defaultEnabled = globalMagEnabled),
+					TrackerActions.SetFirmwareMagStatus(packet.magStatus),
 				),
 			)
 		}.launchIn(receiver.context.scope)

@@ -4,7 +4,9 @@ import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What the server-side magnetometer fusion of one tracker is doing. */
@@ -101,10 +103,15 @@ class TrackerMagnetometer(
 	fun setEnabled(value: Boolean) = synchronized(lock) {
 		if (value == enabled) return@synchronized
 		enabled = value
-		if (!value) {
+		guided = false
+		if (value) {
+			// The tracker's heading drifted while the correction was frozen: samples from before
+			// are in another frame
+			calibrator.clear()
+			lastMagTime = Double.NaN
+		} else {
 			// Keep the correction where it is: the output stays continuous. The heading is acquired
 			// again (and re-anchored to this correction) when enabled again.
-			guided = false
 			anchor = null
 			filter.reset()
 		}
@@ -138,17 +145,32 @@ class TrackerMagnetometer(
 		if (last != null) {
 			val gap = time - lastSensorTime
 			if (gap >= RESTART_SILENCE) {
-				// A fusion restart shows as a silence followed by a turn about the vertical
-				if (abs(yawBetween(last, sensorRotation)) > RESTART_TWIST) filter.reconnected()
-			} else if (gap > 0) {
+				// A fusion restart shows as a silence followed by a turn about the vertical. Radio
+				// gaps while turning are common: only a turn the motion before the gap cannot
+				// explain counts.
+				val explained = RESTART_MOTION_MARGIN * angularSpeed * min(gap, MAX_SPEED_SPAN)
+				if (abs(yawBetween(last, sensorRotation)) > RESTART_TWIST + explained) suspectedRestart()
+			} else {
+				// Packets are timestamped when handled, and HID delivers them in bursts: never
+				// divide by less than a few lost packets' worth of time
 				val angle = angleBetween(last, sensorRotation)
-				if (angle > GLITCH_ANGLE && angle / gap > GLITCH_SPEED) filter.gyroGlitch()
+				if (angle > GLITCH_ANGLE && angle / maxOf(gap, GLITCH_MIN_GAP) > GLITCH_SPEED) filter.gyroGlitch()
 			}
 		}
 		lastSensor = sensorRotation
 		lastSensorTime = time
 		updateAngularSpeed(sensorRotation, time)
 		applyCorrection(sensorRotation)
+	}
+
+	private fun suspectedRestart() {
+		if (filter.initialized) {
+			// The field tells whether the heading restarted; until then no new calibration samples
+			filter.reconnected()
+		} else {
+			// Nothing can tell, and samples from before a restart are in another frame
+			calibrator.clear()
+		}
 	}
 
 	/** [sensorRotation] with the current heading correction, without touching the stream state. */
@@ -166,12 +188,17 @@ class TrackerMagnetometer(
 		if (!enabled || sensor == null) return@synchronized statusIfChanged()
 		val rotation = sensor.toMat3d()
 		val sample = Vec3d.of(raw)
-		val dt = if (lastMagTime.isNaN()) 0.02 else (time - lastMagTime).coerceIn(0.0, MAX_DT)
+		// The first sample after a gap gets the weight of an ordinary one, not of the whole gap
+		val gap = if (lastMagTime.isNaN()) Double.POSITIVE_INFINITY else time - lastMagTime
+		val dt = if (gap > MAX_DT) NOMINAL_DT else gap.coerceAtLeast(0.0)
 		lastMagTime = time
 		// A change-driven stream sends no orientation while the tracker is still
 		val speed = if (time - lastSensorTime > STILL_AFTER) 0.0 else angularSpeed
 
-		if (guided || filter.state != MagHeadingFilter.State.DISTURBED) calibrator.add(rotation, sample, speed, time)
+		// Calibration samples are kept in the corrected frame, which does not drift and stays
+		// continuous across restarts of the tracker's fusion, so samples hours apart still agree
+		val usable = guided || filter.state != MagHeadingFilter.State.DISTURBED
+		if (usable && !filter.unsettled) calibrator.add(yawMatrix(correction) * rotation, sample, speed, time)
 		updateCalibration(time)
 		filter.update(rotation, sample, speed, dt, temperature?.toDouble() ?: Double.NaN)
 		if (filter.initialized && anchor == null) {
@@ -195,6 +222,8 @@ class TrackerMagnetometer(
 			return
 		}
 		val current = filter.calibration
+		// Without a calibration nothing removes the drift from the samples: keep only recent ones
+		if (current == null) calibrator.dropOlderThan(time - UNCALIBRATED_MAX_AGE)
 		val interval = if (current == null) FIT_INTERVAL_UNCALIBRATED else FIT_INTERVAL
 		if (time - lastFitTime < interval) return
 		lastFitTime = time
@@ -272,22 +301,43 @@ class TrackerMagnetometer(
 		/** Silence after which a turn about the vertical counts as a possible fusion restart, s. */
 		const val RESTART_SILENCE = 0.08
 
-		/** Turn about the vertical across such a silence that suggests a restart, rad. */
+		/** Turn about the vertical across such a silence that suggests a restart, rad... */
 		val RESTART_TWIST = Math.toRadians(10.0)
+
+		/** ...on top of this many times what the angular speed before the silence explains. */
+		const val RESTART_MOTION_MARGIN = 1.5
 
 		/** A jump bigger than this, faster than [GLITCH_SPEED], is an IMU glitch, not a motion. */
 		val GLITCH_ANGLE = Math.toRadians(20.0)
 		const val GLITCH_SPEED = 40.0
 
+		/** Shortest time a glitch jump is measured over, s. */
+		const val GLITCH_MIN_GAP = 0.03
+
 		const val MIN_SPEED_SPAN = 0.004
 		const val MAX_SPEED_SPAN = 0.5
 		const val SPEED_SMOOTHING = 0.05
 		const val STILL_AFTER = 0.25
-		const val MAX_DT = 0.2
+
+		/** Longest gap between magnetometer samples taken as their interval, s... */
+		const val MAX_DT = 0.3
+
+		/** ...beyond it a sample counts as one of a 50 Hz stream. */
+		const val NOMINAL_DT = 0.02
+
+		/** Age limit of calibration samples while there is no calibration, s. */
+		const val UNCALIBRATED_MAX_AGE = 600.0
 
 		const val FIT_INTERVAL_UNCALIBRATED = 2.0
 		const val FIT_INTERVAL = 20.0
 		const val GUIDED_TIMEOUT = 180.0
+
+		/** Rotation about +Y by [angle], as [Quaternion.rotationAroundYAxis]. */
+		internal fun yawMatrix(angle: Double): Mat3d {
+			val c = cos(angle)
+			val s = sin(angle)
+			return Mat3d(doubleArrayOf(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c))
+		}
 
 		/** Rotation angle between two orientations, rad. */
 		fun angleBetween(a: Quaternion, b: Quaternion): Double {

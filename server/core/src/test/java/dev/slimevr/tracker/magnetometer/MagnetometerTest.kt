@@ -191,6 +191,38 @@ class MagnetometerTest {
 	}
 
 	@Test
+	fun radioGapWhileTurningIsNotARestart() {
+		val sim = SimulatedTracker(seed = 14, motionSpeed = 2.5)
+		val runner = SimulationRunner(sim, TrackerMagnetometer())
+		runner.fusion.setEnabled(true)
+		runner.run(120.0)
+		val start = runner.headingError
+		var worst = 0.0
+		repeat(20) {
+			// 150 ms without packets while the tracker keeps turning
+			runner.silence(0.15)
+			runner.run(3.0) { worst = max(worst, abs(deg(wrapAngle(it.headingError - start)))) }
+		}
+		assertTrue(worst < 4.0, "heading moved by $worst deg across radio gaps")
+	}
+
+	@Test
+	fun restartDuringFirstCalibrationDoesNotSpoilIt() {
+		val sim = SimulatedTracker(seed = 15)
+		val fusion = TrackerMagnetometer()
+		fusion.setEnabled(true)
+		val runner = SimulationRunner(sim, fusion)
+		runner.run(15.0)
+		// The tracker reboots while it is still being turned for its first calibration
+		runner.silence(0.3)
+		sim.headingOffset += Math.toRadians(90.0)
+		runner.run(120.0)
+		val cal = assertNotNull(fusion.status.calibration)
+		assertTrue(cal.residual < 0.05, "residual ${cal.residual}")
+		assertEquals(66.0, deg(cal.dip), 1.0)
+	}
+
+	@Test
 	fun wakeFromSleepKeepsHeading() {
 		val runner = calibratedRunner(seed = 9)
 		val start = runner.headingError

@@ -22,7 +22,7 @@ class TrackerConfigBehaviour(
 			.distinctUntilChangedBy {
 				val saveMountingReset = receiver.settings.context.state.value.data.resetsConfig.saveMountingReset
 				val headingAlignment = if (saveMountingReset) it.sessionCalibration.headingAlignment else null
-				it.bodyPart to it.customName to it.mountingOrientation to it.magStatus to headingAlignment to it.boneOffsets to it.hostMag.calibration
+				it.bodyPart to it.customName to it.mountingOrientation to it.magStatus to headingAlignment to it.boneOffsets to it.hostMag.calibration to it.hostMagChoice
 			}
 			.drop(1)
 			.onEach { state ->
@@ -51,6 +51,7 @@ class TrackerConfigBehaviour(
 			},
 			boneOffsets = state.boneOffsets + config.boneOffsets,
 			hostMag = state.hostMag.copy(calibration = config.magCalibration?.takeIf { it.isUsable }),
+			hostMagChoice = config.hostMagEnabled,
 		)
 
 		private fun applyStateToConfig(config: TrackerConfig, state: TrackerState, saveMountingReset: Boolean) = config.copy(
@@ -58,13 +59,19 @@ class TrackerConfigBehaviour(
 			customName = state.customName,
 			mountingOrientation = state.mountingOrientation,
 			mountingResetOrientation = if (saveMountingReset && state.lastMountingMethod != MountingMethod.MANUAL) state.sessionCalibration.headingAlignment else null,
-			magEnabled = when (state.magStatus) {
-				MagnetometerStatus.ENABLED -> true
-				MagnetometerStatus.DISABLED -> false
-				MagnetometerStatus.NOT_SUPPORTED -> config.magEnabled
+			// For a server-fused tracker magStatus follows the global setting: its choice is hostMagEnabled
+			magEnabled = if (state.hostMagCapable) {
+				config.magEnabled
+			} else {
+				when (state.magStatus) {
+					MagnetometerStatus.ENABLED -> true
+					MagnetometerStatus.DISABLED -> false
+					MagnetometerStatus.NOT_SUPPORTED -> config.magEnabled
+				}
 			},
 			boneOffsets = state.boneOffsets,
 			magCalibration = state.hostMag.calibration,
+			hostMagEnabled = state.hostMagChoice,
 		)
 	}
 }

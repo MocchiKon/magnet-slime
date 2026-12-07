@@ -6,6 +6,23 @@ import solarxr_protocol.datatypes.MountingMethod
 import solarxr_protocol.rpc.ResetType
 import kotlin.time.Duration
 
+/**
+ * Effective magnetometer status of a tracker that reported its firmware status (HID). Firmware
+ * that streams the magnetometer without using it is fused on the server when the global setting
+ * and the tracker's own choice allow it, like UDP trackers are switched on the tracker.
+ */
+private fun TrackerState.withFirmwareMagStatus() = copy(
+	magStatus = when (firmwareMagStatus) {
+		MagnetometerStatus.DISABLED -> if (globalMagEnabled && hostMagChoice != false) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED
+
+		// None, or fused on the tracker
+		else -> firmwareMagStatus
+	},
+)
+
+/** Recomputes the effective status of a server-fused tracker; other trackers are left alone. */
+private fun TrackerState.withHostMagStatus() = if (hostMagCapable) withFirmwareMagStatus() else this
+
 fun reduce(
 	state: TrackerState,
 	action: TrackerActions,
@@ -14,21 +31,13 @@ fun reduce(
 
 	is TrackerActions.SetMagStatus -> state.copy(magStatus = action.status)
 
-	is TrackerActions.SetFirmwareMagStatus -> state.copy(
-		firmwareMagStatus = action.status,
-		magStatus = when (action.status) {
-			// Streamed, not used by the tracker: the server can fuse it, keep the user's choice
-			MagnetometerStatus.DISABLED -> when (state.magStatus) {
-				MagnetometerStatus.ENABLED, MagnetometerStatus.DISABLED -> state.magStatus
-				else -> if (action.defaultEnabled) MagnetometerStatus.ENABLED else MagnetometerStatus.DISABLED
-			}
-
-			// None, or fused on the tracker
-			else -> action.status
-		},
-	)
+	is TrackerActions.SetFirmwareMagStatus -> state.copy(firmwareMagStatus = action.status).withFirmwareMagStatus()
 
 	is TrackerActions.SetHostMagStatus -> state.copy(hostMag = action.status)
+
+	is TrackerActions.SetHostMagChoice -> state.copy(hostMagChoice = action.enabled).withHostMagStatus()
+
+	is TrackerActions.SetGlobalMagEnabled -> state.copy(globalMagEnabled = action.enabled).withHostMagStatus()
 
 	is TrackerActions.SetStatus -> state.copy(status = action.status)
 

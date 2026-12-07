@@ -32,11 +32,10 @@ class HIDDeviceInfoBehaviour : HIDReceiverBehaviour {
 
 			val tracker = ensureHidTracker(receiver, packet.hidId, device.context.state.value.id, imuType = packet.imuType) ?: return@on
 			// legacy carries imu/mag type in every type-0, so keep re-asserting them
-			val globalMagEnabled = receiver.appContext.config.settings.context.state.value.data.trackersConfig.globalMagEnabled
 			tracker.context.dispatchAll(
 				listOf(
 					TrackerActions.Update { copy(imuType = packet.imuType, imuTemp = packet.sensorTemp) },
-					TrackerActions.SetFirmwareMagStatus(packet.magStatus, defaultEnabled = globalMagEnabled),
+					TrackerActions.SetFirmwareMagStatus(packet.magStatus),
 				),
 			)
 			tracker.context.dispatch(TrackerActions.SetStatus(TrackerStatus.OK))

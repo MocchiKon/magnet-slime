@@ -34,6 +34,8 @@ data class TrackerConfig(
 	val boneOffsets: Map<BodyPart, Vector3> = emptyMap(),
 	/** Server-side magnetometer calibration, for trackers that stream raw magnetometer samples. */
 	val magCalibration: MagCalibration? = null,
+	/** Whether the server fuses this tracker's raw magnetometer stream; null: default (on). */
+	val hostMagEnabled: Boolean? = null,
 )
 
 @Serializable
