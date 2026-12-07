@@ -1,6 +1,6 @@
 import classNames from 'classnames';
 import { ReactNode, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Localized } from '@fluent/react';
 import { MagnetometerStatus } from 'solarxr-protocol';
 import { Button } from '@/components/commons/Button';
@@ -88,6 +88,12 @@ function FitErrorValue({
   );
 }
 
+/** Router state of a link to a tracker page that starts its guided calibration. */
+export interface MagnetometerCalibrateRequest {
+  /** The tracker to calibrate (the page's tracker, or nothing happens). */
+  magnetometerCalibrate: number;
+}
+
 /**
  * The guided calibration: the user turns the tracker in every direction while the server refits
  * the samples every 2 s, and ends it with Done once the fit is sane (or it ends by itself with all
@@ -137,6 +143,19 @@ function GuidedCalibration({
     setSawGuided(false);
     return run({ type: 'start-calibration', trackerId });
   };
+
+  // The checklist's "Calibrate" opens this page asking to start (MagnetometerChecklistStep.tsx)
+  const location = useLocation();
+  const navigate = useNavigate();
+  const startRequested =
+    (location.state as Partial<MagnetometerCalibrateRequest> | null)
+      ?.magnetometerCalibrate === trackerId;
+  useEffect(() => {
+    if (!startRequested) return;
+    // Once: the request leaves the history entry, so coming back here starts nothing
+    navigate(location.pathname, { replace: true, state: null });
+    if (!running && connected && RUNNING_STATES.has(mag.state)) start();
+  }, [startRequested]);
 
   const close = () => {
     setSawGuided(false);

@@ -10,6 +10,7 @@ import { FieldPath, useForm } from 'react-hook-form';
 import { TrackingChecklistStepId } from 'solarxr-protocol';
 import { SettingRow, SettingsGroup } from '@/components/settings/SettingRow';
 import {
+  MAGNETOMETER_CALIBRATION_CHECKLIST_STEP,
   MAGNETOMETER_CHECKLIST_STEP,
   checklistStepName,
 } from '@/hooks/magnetometer-checklist';
@@ -21,8 +22,9 @@ const stepIds = [
     (id): id is TrackingChecklistStepId =>
       typeof id === 'number' && id !== TrackingChecklistStepId.UNKNOWN
   ),
-  // magnet-slime: added by the GUI, not a SolarXR step
+  // magnet-slime: added by the GUI, not SolarXR steps
   MAGNETOMETER_CHECKLIST_STEP,
+  MAGNETOMETER_CALIBRATION_CHECKLIST_STEP,
 ];
 const toFormSteps = (ignoredSteps: TrackingChecklistStepId[]) =>
   Object.fromEntries(

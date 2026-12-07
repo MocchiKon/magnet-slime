@@ -129,8 +129,8 @@ export interface Config {
   dontShowUdevModal: boolean;
   collapsedConnectionGroups: Record<string, boolean>;
   controllerNav: boolean;
-  /** magnet-slime: the checklist step "Turn on the magnetometer" is muted for good. */
-  magnetometerChecklistMuted: boolean;
+  /** magnet-slime: the magnetometer checklist steps muted for good, by name (hooks/magnetometer-checklist.ts). */
+  magnetometerChecklistMutedSteps: string[];
 }
 
 export interface ConfigContext {
@@ -168,7 +168,7 @@ export const defaultConfig: Config = {
   dontShowUdevModal: false,
   collapsedConnectionGroups: {},
   controllerNav: true,
-  magnetometerChecklistMuted: false,
+  magnetometerChecklistMutedSteps: [],
 };
 
 const localStore: CrossStorage = {

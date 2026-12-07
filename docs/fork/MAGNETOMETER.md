@@ -241,15 +241,24 @@ channel client) and `gui/app/src/components/magnetometer/`.
   **Clear calibration** asks first; the tracker then collects samples from scratch, without a
   heading jump.
 - **Settings > Trackers > Magnetometer**: **Anti-disturbance sensitivity** (see [Tuning](#tuning)).
-- **Tracking checklist**: **Turn on the magnetometer** while **Use magnetometer on all IMU
-  trackers that support it** is off and a tracker has a magnetometer. **Turn on** switches the
-  setting on (the same request as the toggle), **Ignore** hides the step until the GUI restarts,
-  and Settings > Tracking checklist can turn the step off for good. It is a warning, like Stay
-  Aligned's, placed just before it, and does not hold up the steps after it. SolarXR's checklist
-  steps are a fixed enum the server fills, so the GUI adds this step itself
-  (`gui/app/src/hooks/magnetometer-checklist.ts`, id 200, outside the enum) from the side
-  channel's `globalEnabled` and tracker states; its permanent mute is kept in the GUI config
-  (`magnetometerChecklistMuted`), because the server stores mutes only for SolarXR steps.
+- **Tracking checklist**, two steps:
+  - **Calibrate the magnetometers**, after "Calibrate your trackers": applies while the global
+    setting is on and a connected tracker has its magnetometer fused by the server and turned on;
+    lists those still without a calibration, each with **Calibrate**, which opens the tracker's
+    page and starts the guided calibration there. Shown done once all are calibrated (by a guided
+    calibration or by wearing them). Trackers that fuse the magnetometer themselves calibrate it
+    themselves and are not listed; disconnected trackers neither.
+  - **Turn on the magnetometer**, before Stay Aligned: while **Use magnetometer on all IMU
+    trackers that support it** is off and a tracker has a magnetometer. **Turn on** switches the
+    setting on (the same request as the toggle). Shown only while the setting is off.
+
+  Both are warnings, like Stay Aligned's: they do not hold up the steps after them. **Ignore**
+  hides one until the GUI restarts, Settings > Tracking checklist turns one off for good.
+  SolarXR's checklist steps are a fixed enum the server fills, so the GUI adds these itself
+  (`gui/app/src/hooks/magnetometer-checklist.ts`, ids 200 and 201, outside the enum) from the
+  side channel's `globalEnabled` and tracker statuses and the data feed's tracker statuses; their
+  permanent mutes are kept in the GUI config (`magnetometerChecklistMutedSteps`), because the
+  server stores mutes only for SolarXR steps.
 
 ### Side channel
 

@@ -18,12 +18,16 @@ import {
 } from 'react';
 import { track } from '@/utils/sentry';
 import {
+  MAGNETOMETER_CALIBRATION_CHECKLIST_STEP,
   MAGNETOMETER_CHECKLIST_STEP,
   checklistStepName,
   useMagnetometerChecklist,
-  withMagnetometerStep,
+  withMagnetometerSteps,
 } from './magnetometer-checklist';
-import { withMagnetometerMute } from '@/utils/magnetometer-checklist';
+import {
+  isMagnetometerStep,
+  withMagnetometerMutes,
+} from '@/utils/magnetometer-checklist';
 
 export const trackingchecklistIdtoLabel: Record<TrackingChecklistStepId, string> = {
   [TrackingChecklistStepId.UNKNOWN]: '',
@@ -52,6 +56,8 @@ export const trackingchecklistIdtoLabel: Record<TrackingChecklistStepId, string>
     'tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED',
   [TrackingChecklistStepId.FIRMWARE_UPDATE]: 'tracking_checklist-FIRMWARE_UPDATE',
   [MAGNETOMETER_CHECKLIST_STEP]: 'tracking_checklist-MAGNETOMETER_DISABLED',
+  [MAGNETOMETER_CALIBRATION_CHECKLIST_STEP]:
+    'tracking_checklist-MAGNETOMETER_CALIBRATION',
 };
 
 export const trackingchecklistIdtoSettingsDescription: Record<
@@ -90,6 +96,8 @@ export const trackingchecklistIdtoSettingsDescription: Record<
     'tracking_checklist-FIRMWARE_UPDATE-settings_desc',
   [MAGNETOMETER_CHECKLIST_STEP]:
     'tracking_checklist-MAGNETOMETER_DISABLED-settings_desc',
+  [MAGNETOMETER_CALIBRATION_CHECKLIST_STEP]:
+    'tracking_checklist-MAGNETOMETER_CALIBRATION-settings_desc',
 };
 
 export type TrackingChecklistStepStatus =
@@ -163,7 +171,7 @@ export function provideTrackingChecklist() {
     TrackingChecklistStepId[]
   >([]);
   const [response, setResponse] = useState<TrackingChecklistResponseT | null>(null);
-  // magnet-slime: the magnetometer step comes from the GUI, not the server
+  // magnet-slime: the magnetometer steps come from the GUI, not the server
   const magnetometer = useMagnetometerChecklist();
 
   useRPCPacket(
@@ -171,13 +179,13 @@ export function provideTrackingChecklist() {
     (data: TrackingChecklistResponseT) => setResponse(data)
   );
 
-  // Recomputed when the server's steps, the ignored steps or the magnetometer step change
+  // Recomputed when the server's steps, the ignored steps or the magnetometer steps change
   const steps = useMemo<Steps>(() => {
     if (!response) return { steps: [], visibleSteps: [], ignoredSteps: [] };
-    const allSteps = withMagnetometerStep(response.steps, magnetometer.step);
-    const ignoredSteps = withMagnetometerMute(
+    const allSteps = withMagnetometerSteps(response.steps, magnetometer.steps);
+    const ignoredSteps = withMagnetometerMutes(
       response.ignoredSteps,
-      magnetometer.muted
+      magnetometer.mutedNames
     );
     const activeSteps = allSteps.filter(
       filterActive([...ignoredSteps, ...sessionIgnoredSteps])
@@ -191,7 +199,7 @@ export function provideTrackingChecklist() {
         .filter(stepVisibility),
       ignoredSteps,
     };
-  }, [response, sessionIgnoredSteps, magnetometer.step, magnetometer.muted]);
+  }, [response, sessionIgnoredSteps, magnetometer.steps, magnetometer.mutedNames]);
 
   useConnectedEffect(() => {
     sendRPCPacket(RpcMessage.TrackingChecklistRequest, new TrackingChecklistRequestT());
@@ -282,9 +290,9 @@ export function provideTrackingChecklist() {
         RpcMessage.TrackingChecklistRequest,
         new TrackingChecklistRequestT()
       );
-    } else if (step === MAGNETOMETER_CHECKLIST_STEP) {
+    } else if (isMagnetometerStep(step)) {
       // Not a SolarXR step: the server could not store its mute
-      magnetometer.setMuted(ignore);
+      magnetometer.setMuted(step, ignore);
     } else {
       const res = new IgnoreTrackingChecklistStepRequestT();
       res.stepId = step;

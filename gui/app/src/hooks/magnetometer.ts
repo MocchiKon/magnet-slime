@@ -150,6 +150,7 @@ class MagnetometerStore {
     sensitivity: null,
   };
   private trackers = new Map<number, { json: string; value: MagTrackerStatus }>();
+  private trackerList: MagTrackerStatus[] = [];
   private subscriptions = new Map<number, number>();
   private nextId = 1;
   private pending = new Map<
@@ -169,10 +170,11 @@ class MagnetometerStore {
   getTracker = (trackerId: number | undefined) =>
     trackerId === undefined ? null : (this.trackers.get(trackerId)?.value ?? null);
 
+  /** Every tracker's status; a new array only when something changed. */
+  getTrackers = () => this.trackerList;
+
   hasMagnetometer = () =>
-    anyTrackerHasMagnetometer(
-      [...this.trackers.values()].map(({ value }) => value.state)
-    );
+    anyTrackerHasMagnetometer(this.trackerList.map(({ state }) => state));
 
   connect(url: string) {
     if (this.url === url && this.socket) return;
@@ -341,6 +343,7 @@ class MagnetometerStore {
   }
 
   private emit() {
+    this.trackerList = [...this.trackers.values()].map(({ value }) => value);
     this.listeners.forEach((listener) => listener());
   }
 }
@@ -368,6 +371,14 @@ export function useMagnetometerChannelConnection() {
 /** Channel state and settings; null fields until the server sent them. */
 export function useMagnetometerGlobal(): MagGlobal {
   return useSyncExternalStore(magnetometerStore.subscribe, magnetometerStore.getGlobal);
+}
+
+/** The magnetometer of every tracker the server reports. */
+export function useMagnetometerTrackers(): MagTrackerStatus[] {
+  return useSyncExternalStore(
+    magnetometerStore.subscribe,
+    magnetometerStore.getTrackers
+  );
 }
 
 /** Whether any tracker the server reports has a magnetometer. */

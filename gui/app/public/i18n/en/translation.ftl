@@ -1955,6 +1955,11 @@ tracking_checklist-MAGNETOMETER_DISABLED = Turn on the magnetometer
 tracking_checklist-MAGNETOMETER_DISABLED-desc = Some of your trackers have a magnetometer, but <magSetting>Use magnetometer on all IMU trackers that support it</magSetting> is off, so it does not correct their heading drift.
 tracking_checklist-MAGNETOMETER_DISABLED-settings_desc = Shown when trackers have a magnetometer but the magnetometer is turned off for all trackers.
 tracking_checklist-MAGNETOMETER_DISABLED-enable = Turn on
+# magnet-slime: shown by the GUI while a connected tracker's magnetometer has no calibration
+tracking_checklist-MAGNETOMETER_CALIBRATION = Calibrate the magnetometers
+tracking_checklist-MAGNETOMETER_CALIBRATION-desc = These trackers' magnetometers are not calibrated yet. Calibrate each one once: press Calibrate, then turn the tracker slowly in every direction, away from the PC, speakers and metal. The calibration is kept for later sessions. Until then, the trackers calibrate themselves slowly while you wear them.
+tracking_checklist-MAGNETOMETER_CALIBRATION-settings_desc = Shown when a connected tracker whose magnetometer the server fuses has no calibration yet.
+tracking_checklist-MAGNETOMETER_CALIBRATION-calibrate = Calibrate
 
 tracking_checklist-ignore = Ignore
 

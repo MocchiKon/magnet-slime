@@ -48,8 +48,14 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useBreakpoint } from '@/hooks/breakpoint';
 import { openUrl } from '@/hooks/crossplatform';
 import { useWebsocketAPI } from '@/hooks/websocket-api';
-import { MAGNETOMETER_CHECKLIST_STEP } from '@/hooks/magnetometer-checklist';
-import { MagnetometerChecklistStep } from '@/components/magnetometer/MagnetometerChecklistStep';
+import {
+  MAGNETOMETER_CALIBRATION_CHECKLIST_STEP,
+  MAGNETOMETER_CHECKLIST_STEP,
+} from '@/hooks/magnetometer-checklist';
+import {
+  MagnetometerCalibrationChecklistStep,
+  MagnetometerChecklistStep,
+} from '@/components/magnetometer/MagnetometerChecklistStep';
 
 function Step({
   step: { status, id, optional, firstRequired },
@@ -514,6 +520,14 @@ const stepContentLookup: Record<
   [MAGNETOMETER_CHECKLIST_STEP]: (step, { toggleSession }) => {
     return (
       <MagnetometerChecklistStep step={step} toggleSession={toggleSession} />
+    );
+  },
+  [MAGNETOMETER_CALIBRATION_CHECKLIST_STEP]: (step, { toggleSession }) => {
+    return (
+      <MagnetometerCalibrationChecklistStep
+        step={step}
+        toggleSession={toggleSession}
+      />
     );
   },
 };

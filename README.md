@@ -153,7 +153,9 @@ building and installing it yourself).
 3. Calibrate each tracker once: click it on the home page, **Magnetometer** section,
    **Calibrate**, and turn it slowly in every direction (about a minute), away from the PC,
    speakers and metal. Press **Done** when the fit is good; it also ends by itself once all 26
-   orientations are covered.
+   orientations are covered. The tracking checklist's **Calibrate the magnetometers** lists the
+   connected trackers still without a calibration; its **Calibrate** buttons open the tracker
+   and start the calibration.
 4. Full reset as usual.
 
 The home page shows each tracker's magnetometer state next to its status (OK, Disturbed,

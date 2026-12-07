@@ -73,7 +73,7 @@ New files (no conflicts expected):
   `gui/app/src/components/settings/pages/components/MagnetometerSensitivitySetting.tsx`.
 - GUI: `gui/app/src/utils/fork-version.ts` (orders `v<upstream version>-mag.<n>` versions) and
   its test `gui/app/test/fork-version.test.ts`.
-- GUI: the tracking checklist step "Turn on the magnetometer": `gui/app/src/hooks/magnetometer-checklist.ts`,
+- GUI: the tracking checklist steps "Turn on the magnetometer" and "Calibrate the magnetometers": `gui/app/src/hooks/magnetometer-checklist.ts`,
   `gui/app/src/utils/magnetometer-checklist.ts` (with `gui/app/test/magnetometer-checklist.test.ts`),
   `gui/app/src/components/magnetometer/MagnetometerChecklistStep.tsx`.
 - `tools/build-fork.ps1`, `tools/install-fork.ps1`.
@@ -98,7 +98,7 @@ Hooks in upstream files (where conflicts can happen):
 | `gui/app/src/components/tracker/TrackerSettings.tsx` | `TrackerMagnetometerSection` first in the settings column; the old per-tracker toggle moved into it | First section of the tracker page |
 | `gui/app/src/components/settings/pages/components/MagnetometerToggleSetting.tsx` | `embedded` variant (the toggle without its title) | Keep the toggle's RPC logic in one place |
 | `gui/app/src/components/settings/pages/TrackersSettings.tsx` | `magSensitivity` row in the Magnetometer group | Next to the global magnetometer toggle |
-| `gui/app/public/i18n/en/translation.ftl` | `magnetometer-state-*`, `tracker-settings-magnetometer*`, `settings-general-tracker_mechanics-mag_sensitivity*`, `tracking_checklist-MAGNETOMETER_DISABLED*`; `version_update-description` and `firmware_update-devices-description` name this fork | English only; other languages fall back to it |
+| `gui/app/public/i18n/en/translation.ftl` | `magnetometer-state-*`, `tracker-settings-magnetometer*`, `settings-general-tracker_mechanics-mag_sensitivity*`, `tracking_checklist-MAGNETOMETER_DISABLED*`, `tracking_checklist-MAGNETOMETER_CALIBRATION*`; `version_update-description` and `firmware_update-devices-description` name this fork | English only; other languages fall back to it |
 | `gui/app/src/App.tsx` (again) | `GH_REPO` is `MocchiKon/magnet-slime`; `fetchReleases` orders tags with `fork-version.ts` instead of `semver.coerce`; the `firmware-tool` onboarding route is removed | The app's own repository and its update check must stay the fork's, or users get upstream releases offered |
 | `gui/app/src/components/TopBar.tsx`, `VersionUpdateModal.tsx` | Update links go to the fork's latest release on every OS (upstream's Windows link, slimevr.dev/download, installs upstream); the dialog compares with `fork-version.ts` and remembers under `magnetSlimeLastVersionFound` | Same |
 | `gui/electron/main/urls.ts` | `github.com/MocchiKon/magnet-slime` and `-tracker-esp` in the allowlist | Without it the app refuses to open the fork's pages |
@@ -106,9 +106,9 @@ Hooks in upstream files (where conflicts can happen):
 | `gui/app/src/hooks/firmware-update.ts` | Releases ordered and compared with `fork-version.ts`; boards without a file not offered; `deploy.json` optional; cache keys `magnet-slime-firmware-*` (the storage is shared with an upstream install) | Wherever the GUI decides that a tracker needs an update |
 | `gui/app/src/components/settings/settings-pages.tsx`, `SettingsSidebar.tsx`, `SettingsLayout.tsx` | The DIY firmware tool's page, link and menu entry are removed (it builds official firmware on SlimeVR's build server); its code stays | Any new entry point to the firmware tool must go too |
 | `gui/app/package.json` | `test` script (Node's test runner) | Keep; upstream has no GUI tests |
-| `gui/app/src/hooks/tracking-checklist.ts` | The steps are computed in a `useMemo` from the last server response, so that the magnetometer step (`withMagnetometerStep`, before Stay Aligned) and its mute (`withMagnetometerMute`) update without a server message; a permanent mute of that step goes to `setMuted` (GUI config), not to the server; labels for id 200; un-ignoring returns a new array (upstream mutated it in place) | Wherever the GUI turns the server's checklist into the shown steps |
-| `gui/app/src/components/tracking-checklist/TrackingChecklist.tsx`, `settings/pages/components/TrackingChecklistSettings.tsx` | Content of step 200 (`MagnetometerChecklistStep`); step 200 among the rows, named with `checklistStepName` | Wherever step contents and the mute toggles are listed |
-| `gui/app/src/hooks/config.ts` | `magnetometerChecklistMuted` (default false) | Any GUI-side persisted setting |
+| `gui/app/src/hooks/tracking-checklist.ts` | The steps are computed in a `useMemo` from the last server response, so that the magnetometer steps (`withMagnetometerSteps`: 201 before the full reset, 200 before Stay Aligned) and their mutes (`withMagnetometerMutes`) update without a server message; a permanent mute of those steps goes to `setMuted` (GUI config), not to the server; labels for ids 200 and 201; un-ignoring returns a new array (upstream mutated it in place) | Wherever the GUI turns the server's checklist into the shown steps |
+| `gui/app/src/components/tracking-checklist/TrackingChecklist.tsx`, `settings/pages/components/TrackingChecklistSettings.tsx` | Contents of steps 200 and 201 (`MagnetometerChecklistStep.tsx`); both among the rows, named with `checklistStepName` | Wherever step contents and the mute toggles are listed |
+| `gui/app/src/hooks/config.ts` | `magnetometerChecklistMutedSteps` (default empty) | Any GUI-side persisted setting |
 
 The invariant to keep: **the heading correction is applied once, where the tracker's own rotation
 enters the server**, and everything downstream (resets, refresh of the rotation from the stored
@@ -129,7 +129,7 @@ rotation.
 - The GUI unit tests (`gui/app/test/*.test.ts`, `pnpm --filter @slimevr/gui-app run test`) run
   with Node's own test runner, which runs TypeScript directly (Node 23.6 or newer); upstream has
   no GUI tests. They cover the fork's version comparator (`gui/app/src/utils/fork-version.ts`)
-  and the magnetometer checklist step's logic (`gui/app/src/utils/magnetometer-checklist.ts`).
+  and the magnetometer checklist steps' logic (`gui/app/src/utils/magnetometer-checklist.ts`).
 - The GUI bundle is the Electron app's `resources\app.asar` (main process, preload, renderer and
   node modules) plus `resources\app.asar.unpacked`, packaged by electron-builder (`--dir`) with the
   repository's configuration. It drops into an installation whose `SlimeVR.exe` is the same
