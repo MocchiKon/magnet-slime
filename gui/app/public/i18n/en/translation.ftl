@@ -1950,6 +1950,11 @@ tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED = Enable VRChat OSC tracking dat
 tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED-desc = VRChat is connected, but isn't sending back your head and hand tracking data. Turn on the OSC tracking-data toggle in VRChat's settings. <OscTrackingLink>See how to enable it.</OscTrackingLink>
 tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED-settings_desc = Shown when VRChat is connected but does not send back your head and hand tracking data.
 tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED-open = Go to VRChat OSC Settings
+# magnet-slime: shown by the GUI when the global magnetometer setting is off
+tracking_checklist-MAGNETOMETER_DISABLED = Turn on the magnetometer
+tracking_checklist-MAGNETOMETER_DISABLED-desc = Some of your trackers have a magnetometer, but <magSetting>Use magnetometer on all IMU trackers that support it</magSetting> is off, so it does not correct their heading drift.
+tracking_checklist-MAGNETOMETER_DISABLED-settings_desc = Shown when trackers have a magnetometer but the magnetometer is turned off for all trackers.
+tracking_checklist-MAGNETOMETER_DISABLED-enable = Turn on
 
 tracking_checklist-ignore = Ignore
 

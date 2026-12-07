@@ -17,6 +17,13 @@ import {
   useState,
 } from 'react';
 import { track } from '@/utils/sentry';
+import {
+  MAGNETOMETER_CHECKLIST_STEP,
+  checklistStepName,
+  useMagnetometerChecklist,
+  withMagnetometerStep,
+} from './magnetometer-checklist';
+import { withMagnetometerMute } from '@/utils/magnetometer-checklist';
 
 export const trackingchecklistIdtoLabel: Record<TrackingChecklistStepId, string> = {
   [TrackingChecklistStepId.UNKNOWN]: '',
@@ -44,6 +51,7 @@ export const trackingchecklistIdtoLabel: Record<TrackingChecklistStepId, string>
   [TrackingChecklistStepId.VRCHAT_OSC_TRACKING_DISABLED]:
     'tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED',
   [TrackingChecklistStepId.FIRMWARE_UPDATE]: 'tracking_checklist-FIRMWARE_UPDATE',
+  [MAGNETOMETER_CHECKLIST_STEP]: 'tracking_checklist-MAGNETOMETER_DISABLED',
 };
 
 export const trackingchecklistIdtoSettingsDescription: Record<
@@ -80,6 +88,8 @@ export const trackingchecklistIdtoSettingsDescription: Record<
     'tracking_checklist-VRCHAT_OSC_TRACKING_DISABLED-settings_desc',
   [TrackingChecklistStepId.FIRMWARE_UPDATE]:
     'tracking_checklist-FIRMWARE_UPDATE-settings_desc',
+  [MAGNETOMETER_CHECKLIST_STEP]:
+    'tracking_checklist-MAGNETOMETER_DISABLED-settings_desc',
 };
 
 export type TrackingChecklistStepStatus =
@@ -152,29 +162,36 @@ export function provideTrackingChecklist() {
   const [sessionIgnoredSteps, setSessionIgnoredSteps] = useState<
     TrackingChecklistStepId[]
   >([]);
-  const [steps, setSteps] = useState<Steps>({
-    steps: [],
-    visibleSteps: [],
-    ignoredSteps: [],
-  });
+  const [response, setResponse] = useState<TrackingChecklistResponseT | null>(null);
+  // magnet-slime: the magnetometer step comes from the GUI, not the server
+  const magnetometer = useMagnetometerChecklist();
 
   useRPCPacket(
     RpcMessage.TrackingChecklistResponse,
-    (data: TrackingChecklistResponseT) => {
-      const activeSteps = data.steps.filter(
-        filterActive([...data.ignoredSteps, ...sessionIgnoredSteps])
-      );
-      setSteps({
-        steps: data.steps,
-        visibleSteps: activeSteps
-          .map((step: TrackingChecklistStepT, index) =>
-            createStep(activeSteps, step, index)
-          )
-          .filter(stepVisibility),
-        ignoredSteps: data.ignoredSteps,
-      });
-    }
+    (data: TrackingChecklistResponseT) => setResponse(data)
   );
+
+  // Recomputed when the server's steps, the ignored steps or the magnetometer step change
+  const steps = useMemo<Steps>(() => {
+    if (!response) return { steps: [], visibleSteps: [], ignoredSteps: [] };
+    const allSteps = withMagnetometerStep(response.steps, magnetometer.step);
+    const ignoredSteps = withMagnetometerMute(
+      response.ignoredSteps,
+      magnetometer.muted
+    );
+    const activeSteps = allSteps.filter(
+      filterActive([...ignoredSteps, ...sessionIgnoredSteps])
+    );
+    return {
+      steps: allSteps,
+      visibleSteps: activeSteps
+        .map((step: TrackingChecklistStepT, index) =>
+          createStep(activeSteps, step, index)
+        )
+        .filter(stepVisibility),
+      ignoredSteps,
+    };
+  }, [response, sessionIgnoredSteps, magnetometer.step, magnetometer.muted]);
 
   useConnectedEffect(() => {
     sendRPCPacket(RpcMessage.TrackingChecklistRequest, new TrackingChecklistRequestT());
@@ -247,16 +264,14 @@ export function provideTrackingChecklist() {
   ) => {
     setSessionIgnoredSteps((curr) => {
       if (ignore && !curr.includes(step)) return [...curr, step];
-      if (!ignore && curr.includes(step)) {
-        curr.splice(curr.indexOf(step), 1);
-        return curr;
-      }
+      // A new array: the steps are recomputed when it changes
+      if (!ignore && curr.includes(step)) return curr.filter((id) => id !== step);
       return curr;
     });
     // Permanent mutes are reported by the server
     if (session) {
       track(ignore ? 'mute_checklist_step' : 'unmute_checklist_step', {
-        step: TrackingChecklistStepId[step],
+        step: checklistStepName(step),
         session,
       });
     }
@@ -267,6 +282,9 @@ export function provideTrackingChecklist() {
         RpcMessage.TrackingChecklistRequest,
         new TrackingChecklistRequestT()
       );
+    } else if (step === MAGNETOMETER_CHECKLIST_STEP) {
+      // Not a SolarXR step: the server could not store its mute
+      magnetometer.setMuted(ignore);
     } else {
       const res = new IgnoreTrackingChecklistStepRequestT();
       res.stepId = step;

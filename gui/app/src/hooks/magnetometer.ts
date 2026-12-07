@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useWebsocketAPI } from './websocket-api';
 import { log } from '@/utils/logging';
+import { anyTrackerHasMagnetometer } from '@/utils/magnetometer-checklist';
 
 /*
  * The magnet-slime server's magnetometer side channel: JSON over a second WebSocket on the
@@ -167,6 +168,11 @@ class MagnetometerStore {
 
   getTracker = (trackerId: number | undefined) =>
     trackerId === undefined ? null : (this.trackers.get(trackerId)?.value ?? null);
+
+  hasMagnetometer = () =>
+    anyTrackerHasMagnetometer(
+      [...this.trackers.values()].map(({ value }) => value.state)
+    );
 
   connect(url: string) {
     if (this.url === url && this.socket) return;
@@ -362,6 +368,14 @@ export function useMagnetometerChannelConnection() {
 /** Channel state and settings; null fields until the server sent them. */
 export function useMagnetometerGlobal(): MagGlobal {
   return useSyncExternalStore(magnetometerStore.subscribe, magnetometerStore.getGlobal);
+}
+
+/** Whether any tracker the server reports has a magnetometer. */
+export function useAnyTrackerMagnetometer(): boolean {
+  return useSyncExternalStore(
+    magnetometerStore.subscribe,
+    magnetometerStore.hasMagnetometer
+  );
 }
 
 /** The magnetometer of a tracker (SolarXR tracker id), null if the server reports none. */

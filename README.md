@@ -146,8 +146,10 @@ building and installing it yourself).
    releases from rc.5 on do).
 2. Settings > Trackers, group **Magnetometer**: **Use magnetometer on all IMU trackers that support
    it** must be on. It is on by default for new settings, but a settings file written by an
-   earlier SlimeVR keeps "off": turn it on once. **Anti-disturbance sensitivity** next to it sets
-   how strictly magnetic disturbances are rejected.
+   earlier SlimeVR keeps "off": turn it on once. While it is off and a tracker has a
+   magnetometer, the tracking checklist shows **Turn on the magnetometer** with a **Turn on**
+   button. **Anti-disturbance sensitivity** next to it sets how strictly magnetic disturbances are
+   rejected.
 3. Calibrate each tracker once: click it on the home page, **Magnetometer** section,
    **Calibrate**, and turn it slowly in every direction (about a minute), away from the PC,
    speakers and metal. Press **Done** when the fit is good; it also ends by itself once all 26

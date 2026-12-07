@@ -48,6 +48,8 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useBreakpoint } from '@/hooks/breakpoint';
 import { openUrl } from '@/hooks/crossplatform';
 import { useWebsocketAPI } from '@/hooks/websocket-api';
+import { MAGNETOMETER_CHECKLIST_STEP } from '@/hooks/magnetometer-checklist';
+import { MagnetometerChecklistStep } from '@/components/magnetometer/MagnetometerChecklistStep';
 
 function Step({
   step: { status, id, optional, firstRequired },
@@ -507,6 +509,12 @@ const stepContentLookup: Record<
   },
   [TrackingChecklistStepId.STANDABLE_INSTALLED]: () => {
     return <StandableInstalled />;
+  },
+  // magnet-slime
+  [MAGNETOMETER_CHECKLIST_STEP]: (step, { toggleSession }) => {
+    return (
+      <MagnetometerChecklistStep step={step} toggleSession={toggleSession} />
+    );
   },
 };
 

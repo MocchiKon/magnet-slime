@@ -9,20 +9,27 @@ import { useEffect } from 'react';
 import { FieldPath, useForm } from 'react-hook-form';
 import { TrackingChecklistStepId } from 'solarxr-protocol';
 import { SettingRow, SettingsGroup } from '@/components/settings/SettingRow';
+import {
+  MAGNETOMETER_CHECKLIST_STEP,
+  checklistStepName,
+} from '@/hooks/magnetometer-checklist';
 
 type StepsForm = { steps: Record<TrackingChecklistStepId, boolean> };
 
-const stepIds = Object.values(TrackingChecklistStepId).filter(
-  (id): id is TrackingChecklistStepId =>
-    typeof id === 'number' && id !== TrackingChecklistStepId.UNKNOWN
-);
+const stepIds = [
+  ...Object.values(TrackingChecklistStepId).filter(
+    (id): id is TrackingChecklistStepId =>
+      typeof id === 'number' && id !== TrackingChecklistStepId.UNKNOWN
+  ),
+  // magnet-slime: added by the GUI, not a SolarXR step
+  MAGNETOMETER_CHECKLIST_STEP,
+];
 const toFormSteps = (ignoredSteps: TrackingChecklistStepId[]) =>
   Object.fromEntries(
     stepIds.map((id) => [id, !ignoredSteps.includes(id)])
   ) as Record<TrackingChecklistStepId, boolean>;
 
-const stepRowName = (id: TrackingChecklistStepId) =>
-  TrackingChecklistStepId[id];
+const stepRowName = (id: TrackingChecklistStepId) => checklistStepName(id);
 
 export const checklistSettingsPage = defineSettingsPage({
   path: 'checklist',

@@ -150,7 +150,8 @@ to change.
    it** must be on. This fork turns it on by default for new settings files; files written before
    keep their stored value. Every tracker that streams raw samples gets the fusion; each tracker's
    page has its own **Allow magnetometer** toggle (on by default). With the global setting off, no
-   tracker is fused, whatever its own toggle says.
+   tracker is fused, whatever its own toggle says, and the tracking checklist warns (see
+   [User interface](#user-interface)).
 3. Calibrate each tracker once: open it from the home page, **Magnetometer** section,
    **Calibrate**, then away from the PC, speakers and metal furniture turn it slowly in every
    direction (upside down, on each side, figure eights). The sphere shows which orientations still
@@ -240,6 +241,15 @@ channel client) and `gui/app/src/components/magnetometer/`.
   **Clear calibration** asks first; the tracker then collects samples from scratch, without a
   heading jump.
 - **Settings > Trackers > Magnetometer**: **Anti-disturbance sensitivity** (see [Tuning](#tuning)).
+- **Tracking checklist**: **Turn on the magnetometer** while **Use magnetometer on all IMU
+  trackers that support it** is off and a tracker has a magnetometer. **Turn on** switches the
+  setting on (the same request as the toggle), **Ignore** hides the step until the GUI restarts,
+  and Settings > Tracking checklist can turn the step off for good. It is a warning, like Stay
+  Aligned's, placed just before it, and does not hold up the steps after it. SolarXR's checklist
+  steps are a fixed enum the server fills, so the GUI adds this step itself
+  (`gui/app/src/hooks/magnetometer-checklist.ts`, id 200, outside the enum) from the side
+  channel's `globalEnabled` and tracker states; its permanent mute is kept in the GUI config
+  (`magnetometerChecklistMuted`), because the server stores mutes only for SolarXR steps.
 
 ### Side channel
 
