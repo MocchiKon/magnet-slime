@@ -397,8 +397,10 @@ data class MagnetometerAccuracy(override val sensorId: Int = 0, val accuracy: Fl
 
 /**
  * A raw magnetometer sample: chip axes, raw counts, uncalibrated. Not part of the SlimeVR
- * protocol: Slime Motion Tracker's patched ESP firmware sends it (packet 210) next to its 6-axis
- * rotation, which does not use the magnetometer. The server fuses it (see `tracker/magnetometer`).
+ * protocol: patched ESP firmware (Slime Motion Tracker's, and the magnet-slime raw-magnetometer
+ * branch of SlimeVR-Tracker-ESP) sends it (packet 210) next to a 6-axis rotation that does not use
+ * the magnetometer. Samples equal to the previous one may be skipped. The server fuses it (see
+ * `tracker/magnetometer`).
  */
 data class RawMagnetometer(override val sensorId: Int = 0, val x: Int = 0, val y: Int = 0, val z: Int = 0) : SensorSpecificPacket {
 	companion object {
