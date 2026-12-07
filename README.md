@@ -64,7 +64,7 @@ Firmware that
 | Official SlimeVR-Tracker-nRF | No: it has no raw stream; with a magnetometer it fuses it on the tracker |
 | Official SlimeVR-Tracker-ESP (WiFi) | No: it sends no raw magnetometer. On ICM-45686 boards it detects the QMC6309 but never reads it; BNO08x trackers fuse their own magnetometer |
 | [Slime Motion Tracker](https://github.com/nicolas-riera/Slime-Motion-Tracker)'s patched ESP firmware | Yes: it makes the QMC6309 on the ICM-45686 work and streams it in packet 210 |
-| This fork's ESP firmware (SlimeVR-Tracker-ESP, branch `raw-magnetometer`) | Yes (not yet tried on hardware): ICM-45686 with an auxiliary magnetometer, and BNO08x (experimental); includes a flashing script with backup |
+| This fork's ESP firmware (SlimeVR-Tracker-ESP, branch `raw-magnetometer`) | Yes (not yet tried on hardware): ICM-45686 with an auxiliary magnetometer, and BNO08x (experimental); includes a flashing script with backup ([Flashing WiFi trackers](#flashing-wifi-trackers)) |
 
 Trackers that do not stream raw samples behave exactly as upstream.
 
@@ -103,6 +103,58 @@ powershell -ExecutionPolicy Bypass -File .\tools\ibis\flash-ibis.ps1 -Restore "$
 
 The backups are in `%USERPROFILE%\Ibis-tracker-backups\<tracker address>\<date and time>\`. Keep
 them: VYRO no longer offers this firmware for download.
+
+## Flashing WiFi trackers
+
+Only for WiFi trackers (SlimeVR's own and DIY ESP8266/ESP32 boards) with a magnetometer this
+fork can use:
+
+- **ICM-45686 or ICM-45605 IMU with a QMC6309 or IST8306 magnetometer on the IMU's auxiliary
+  bus.** The main target, on SlimeVR's own boards as on DIY ones.
+- **BNO085, BNO086 or BNO080: experimental.** Only if you stay with this server: with the official
+  server such a tracker then has no magnetometer at all.
+
+Other trackers gain nothing; leave them on official firmware. The tracker's page in SlimeVR shows
+its IMU ("IMU Sensor") and board.
+
+The firmware ([MocchiKon/magnet-slime-tracker-esp](https://github.com/MocchiKon/magnet-slime-tracker-esp))
+has **not been tried on a tracker yet**: flash one tracker first and keep its backup. While its
+releases are pre-releases SlimeVR does not offer them, so flash by hand as below. Once a release
+is a full release, SlimeVR's own boards (`SLIMEVR`, `SLIMEVR_V1_2`) get it as a normal firmware
+update over WiFi; DIY boards always need these steps. Details and options: the firmware's
+[README](https://github.com/MocchiKon/magnet-slime-tracker-esp#flashing-with-a-backup).
+
+1. Install Python 3 from <https://www.python.org/> (with the `py` launcher). The script installs
+   the flashing tool (esptool) into its own folder on the first run.
+2. From the firmware's [releases](https://github.com/MocchiKon/magnet-slime-tracker-esp/releases),
+   download from the newest one:
+   - the image for the board the tracker shows, `BOARD_<board>-firmware.bin`, for example
+     `BOARD_SLIMEVR_V1_2-firmware.bin`;
+   - "Source code (zip)", and unpack it (it contains the script).
+3. Close SlimeVR (it would hold the serial port). Plug the tracker in with a USB data cable and
+   switch it on. SlimeVR's own boards must be put in download mode with their boot button, as for
+   SlimeVR's firmware tool.
+4. Open PowerShell in the unpacked folder (Explorer: File, Open Windows PowerShell) and run, with
+   the path of the downloaded image:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\flash-raw-mag.ps1 "$env:USERPROFILE\Downloads\BOARD_SLIMEVR_V1_2-firmware.bin"
+   ```
+
+5. Type the number of the tracker's serial port and check the chip and MAC it shows. The script
+   backs up the whole flash (read twice and compared), then asks: type `YES` and press Enter. It
+   writes only the firmware (WiFi settings and IMU calibration stay), verifies it and restarts the
+   tracker. SlimeVR's own boards then need to be switched off and on.
+6. Start SlimeVR. The tracker's page shows firmware `0.7.4-mag.1` (or newer) and a magnetometer
+   state; calibrate it as in [Using it](#using-it).
+
+To undo, plug the tracker in and run the `-Restore` line the script printed at the end, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\flash-raw-mag.ps1 -Restore "$env:USERPROFILE\SlimeVR-tracker-backups\ESP8266-AABBCCDDEEFF-20261207-120000.bin" -Port COM5
+```
+
+The backups are in `%USERPROFILE%\SlimeVR-tracker-backups`.
 
 ## Installing
 
