@@ -23,7 +23,7 @@ is brought up to a newer upstream SlimeVR Server release and its changes are re-
   [RELEASING.md](RELEASING.md).
 - Remotes: `upstream` is `https://github.com/SlimeVR/SlimeVR-Server.git`, `origin` is the fork,
   `https://github.com/MocchiKon/magnet-slime.git`.
-- The companion firmware forks: `A:\magnet-slime\SlimeVR-Tracker-ESP` (branch `raw-magnetometer`
+- The companion firmware forks: SlimeVR-Tracker-ESP (branch `raw-magnetometer`
   on upstream `main`; on GitHub `MocchiKon/magnet-slime-tracker-esp`, whose releases
   `v<upstream firmware version>-mag.<n>` the app offers as tracker firmware updates) and the nRF
   tracker firmware used by the Ibis trackers (see the README's Ibis section).

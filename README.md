@@ -149,8 +149,9 @@ building and installing it yourself).
    earlier SlimeVR keeps "off": turn it on once. **Anti-disturbance sensitivity** next to it sets
    how strictly magnetic disturbances are rejected.
 3. Calibrate each tracker once: click it on the home page, **Magnetometer** section,
-   **Calibrate**, and turn it slowly in every direction until the bar is full (about a minute),
-   away from the PC, speakers and metal.
+   **Calibrate**, and turn it slowly in every direction (about a minute), away from the PC,
+   speakers and metal. Press **Done** when the fit is good; it also ends by itself once all 26
+   orientations are covered.
 4. Full reset as usual.
 
 The home page shows each tracker's magnetometer state next to its status (OK, Disturbed,

@@ -366,8 +366,8 @@ flashing official trackers with it:
 
 ### This fork's WiFi firmware
 
-The companion firmware fork (SlimeVR-Tracker-ESP, branch `raw-magnetometer`; locally
-`A:\magnet-slime\SlimeVR-Tracker-ESP`) brings Slime Motion Tracker's fixes onto current official
+The companion firmware fork ([MocchiKon/magnet-slime-tracker-esp](https://github.com/MocchiKon/magnet-slime-tracker-esp),
+branch `raw-magnetometer`) brings Slime Motion Tracker's fixes onto current official
 firmware for any board:
 
 - **ICM-45686 with a magnetometer on its auxiliary bus** (QMC6309 and the other magnetometers the
