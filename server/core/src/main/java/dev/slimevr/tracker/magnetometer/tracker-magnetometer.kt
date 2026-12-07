@@ -41,7 +41,10 @@ enum class HostMagPhase {
 data class HostMagStatus(
 	val phase: HostMagPhase = HostMagPhase.OFF,
 	val calibration: MagCalibration? = null,
-	/** Orientation coverage of the collected samples, 0..1. */
+	/**
+	 * Orientation coverage of the collected samples, 0..1. While a guided calibration runs, the
+	 * share of the [MagCalibrator.BIN_COUNT] orientations covered.
+	 */
 	val calibrationProgress: Float = 0f,
 	/**
 	 * Order of the snapshots of one [TrackerMagnetometer]: statuses are dispatched from the
@@ -55,16 +58,28 @@ enum class GuidedCalibrationResult {
 	/** None was started since the server started. */
 	NONE,
 
-	/** Running: the user turns the tracker in every direction. */
+	/**
+	 * Running: the user turns the tracker in every direction until they end it
+	 * ([TrackerMagnetometer.finishGuidedCalibration]) or every orientation is covered.
+	 */
 	RUNNING,
 
-	/** Enough orientations were covered and the new calibration is in use. */
+	/** Ended with a sane fit of the samples: the new calibration is in use. */
 	SUCCEEDED,
+
+	/**
+	 * Ended without a sane fit of the samples ([MagnetometerSnapshot.guidedFit] says why): the
+	 * calibration in use, if any, is kept.
+	 */
+	FAILED,
 
 	/** Cancelled by the user, or the calibration was cleared meanwhile. */
 	CANCELLED,
 
-	/** Not enough orientations were covered in time ([TrackerMagnetometer.GUIDED_TIMEOUT]). */
+	/**
+	 * Nobody ended it within [TrackerMagnetometer.GUIDED_TIMEOUT] of samples: stopped without
+	 * saving anything, its samples are discarded.
+	 */
 	TIMED_OUT,
 
 	/** The fusion was switched off or on meanwhile. */
@@ -79,10 +94,18 @@ class MagnetometerSnapshot(
 	val coverage: Double,
 	/** Samples per orientation bin, in the order of [MagCalibrator.binDirections]. */
 	val binCounts: IntArray,
+	/** Orientation bins with enough samples, out of [MagCalibrator.BIN_COUNT]. */
+	val coveredBins: Int,
 	val sampleCount: Int,
 	val guidedResult: GuidedCalibrationResult,
 	/** Seconds since the guided calibration got its first sample, 0 before. */
 	val guidedElapsed: Double,
+	/**
+	 * The last fit of the samples of the guided calibration: refitted every
+	 * [TrackerMagnetometer.GUIDED_FIT_INTERVAL] while it runs (a preview of what ending it now
+	 * would give), the final one once it ended. Null before the first.
+	 */
+	val guidedFit: MagFit?,
 	/** Heading correction applied, radians about +Y. */
 	val headingCorrection: Double,
 	/** Learnt residual drift of the tracker's heading, rad/s. */
@@ -106,7 +129,8 @@ class MagnetometerSnapshot(
  *
  * - Calibration is automatic: samples are collected during normal use and a fit is made once
  *   enough orientations are covered, then replaced when a clearly better one appears. A guided
- *   calibration ([startGuidedCalibration]) only makes this quicker.
+ *   calibration ([startGuidedCalibration], ended by [finishGuidedCalibration]) only makes this
+ *   quicker.
  * - The corrected output is continuous: when the heading is first taken, the correction starts at
  *   zero, so turning the feature on or finishing a calibration never makes a tracker jump.
  * - A restart of the tracker's own fusion (its heading restarts from zero) is detected from the
@@ -127,6 +151,8 @@ class TrackerMagnetometer(
 	private var guided = false
 	private var guidedStart = Double.NaN
 	private var guidedResult = GuidedCalibrationResult.NONE
+	private var guidedFit: MagFit? = null
+	private var lastGuidedFitTime = Double.NEGATIVE_INFINITY
 	private var lastFitTime = Double.NEGATIVE_INFINITY
 	private var revision = 0L
 
@@ -189,7 +215,9 @@ class TrackerMagnetometer(
 	}
 
 	/**
-	 * Starts a guided calibration: collect samples from scratch until every direction is covered.
+	 * Starts a guided calibration: samples are collected from scratch, and refitted every
+	 * [GUIDED_FIT_INTERVAL] as a preview, until the user ends it ([finishGuidedCalibration]) or
+	 * every orientation is covered. After [GUIDED_TIMEOUT] of samples it stops without saving.
 	 * Returns false, doing nothing, while the fusion is off (it takes no samples then).
 	 */
 	fun startGuidedCalibration(): Boolean = synchronized(lock) {
@@ -198,7 +226,20 @@ class TrackerMagnetometer(
 		guided = true
 		guidedStart = Double.NaN
 		guidedResult = GuidedCalibrationResult.RUNNING
+		guidedFit = null
+		lastGuidedFitTime = Double.NEGATIVE_INFINITY
 		true
+	}
+
+	/**
+	 * Ends a running guided calibration with a fit of the samples collected so far, made now:
+	 * the new calibration is in use when the fit is sane ([GuidedCalibrationResult.SUCCEEDED]),
+	 * otherwise nothing changes ([GuidedCalibrationResult.FAILED]). Returns that fit, or null if
+	 * no guided calibration was running.
+	 */
+	fun finishGuidedCalibration(): MagFit? = synchronized(lock) {
+		if (!guided) return@synchronized null
+		finishGuided()
 	}
 
 	/** Stops a running guided calibration; returns false if none was running. */
@@ -222,6 +263,21 @@ class TrackerMagnetometer(
 		guidedResult = result
 	}
 
+	private fun finishGuided(): MagFit {
+		val fit = calibrator.tryFit()
+		guidedFit = fit
+		val calibration = fit.calibration
+		if (calibration != null) {
+			// A new heading is taken, anchored to the correction applied now: no jump
+			anchor = null
+			filter.setCalibration(calibration)
+			stopGuided(GuidedCalibrationResult.SUCCEEDED)
+		} else {
+			stopGuided(GuidedCalibrationResult.FAILED)
+		}
+		return fit
+	}
+
 	/** Everything a user interface shows about this fusion, taken at once. */
 	fun snapshot(): MagnetometerSnapshot = synchronized(lock) {
 		val up = lastSensor?.let { it.toMat3d().tTimes(Vec3d.UP) }
@@ -230,9 +286,11 @@ class TrackerMagnetometer(
 			enabled = enabled,
 			coverage = calibrator.coverage(),
 			binCounts = calibrator.binCounts(),
+			coveredBins = calibrator.coveredBins(),
 			sampleCount = calibrator.sampleCount(),
 			guidedResult = guidedResult,
 			guidedElapsed = if (guided && !guidedStart.isNaN() && !lastMagTime.isNaN()) lastMagTime - guidedStart else 0.0,
+			guidedFit = guidedFit,
 			headingCorrection = correction,
 			driftRate = filter.rate,
 			fieldStrength = if (filter.calibration != null && filter.lastNorm > 0) filter.lastNorm else Double.NaN,
@@ -317,14 +375,21 @@ class TrackerMagnetometer(
 	private fun updateCalibration(time: Double) {
 		if (guided) {
 			if (guidedStart.isNaN()) guidedStart = time
-			if (calibrator.coverage() >= MagCalibrator.GUIDED_COVERAGE) {
-				calibrator.fit()?.let { fit ->
-					anchor = null
-					filter.setCalibration(fit)
-					stopGuided(GuidedCalibrationResult.SUCCEEDED)
+			when {
+				// Nothing left to collect: ends as if the user pressed Done
+				calibrator.coveredBins() >= MagCalibrator.BIN_COUNT -> finishGuided()
+
+				time - guidedStart > GUIDED_TIMEOUT -> {
+					// Forgotten: nothing of it is saved, not even later by the automatic calibration
+					stopGuided(GuidedCalibrationResult.TIMED_OUT)
+					calibrator.clear()
+				}
+
+				time - lastGuidedFitTime >= GUIDED_FIT_INTERVAL -> {
+					lastGuidedFitTime = time
+					guidedFit = calibrator.tryFit()
 				}
 			}
-			if (time - guidedStart > GUIDED_TIMEOUT) stopGuided(GuidedCalibrationResult.TIMED_OUT)
 			return
 		}
 		val current = filter.calibration
@@ -389,7 +454,11 @@ class TrackerMagnetometer(
 				MagHeadingFilter.State.DISTURBED -> HostMagPhase.DISTURBED
 			}
 		}
-		val progress = if (filter.calibration != null && !guided) 1f else calibrator.coverage().toFloat()
+		val progress = when {
+			guided -> calibrator.coveredBins().toFloat() / MagCalibrator.BIN_COUNT
+			filter.calibration != null -> 1f
+			else -> calibrator.coverage().toFloat()
+		}
 		return HostMagStatus(phase, filter.calibration, progress, revision)
 	}
 
@@ -440,7 +509,15 @@ class TrackerMagnetometer(
 
 		const val FIT_INTERVAL_UNCALIBRATED = 2.0
 		const val FIT_INTERVAL = 20.0
-		const val GUIDED_TIMEOUT = 180.0
+
+		/** How often a running guided calibration refits its samples for the preview, s. */
+		const val GUIDED_FIT_INTERVAL = 2.0
+
+		/**
+		 * Safety limit of a guided calibration nobody ends, s of samples (15 min). Meanwhile the
+		 * automatic calibration is paused and samples are taken even in a disturbed field.
+		 */
+		const val GUIDED_TIMEOUT = 900.0
 
 		/** Rotation about +Y by [angle], as [Quaternion.rotationAroundYAxis]. */
 		internal fun yawMatrix(angle: Double): Mat3d {

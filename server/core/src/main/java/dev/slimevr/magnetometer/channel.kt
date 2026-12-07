@@ -8,6 +8,7 @@ import dev.slimevr.tracker.MagCommandError
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.cancelMagCalibration
 import dev.slimevr.tracker.clearMagCalibration
+import dev.slimevr.tracker.finishMagCalibration
 import dev.slimevr.tracker.startMagCalibration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -112,6 +113,8 @@ class MagnetometerChannelSession(private val appContext: AppContextProvider) {
 			}
 
 			"start-calibration" -> onTracker { it.startMagCalibration() }
+
+			"finish-calibration" -> onTracker { it.finishMagCalibration() }
 
 			"cancel-calibration" -> onTracker { it.cancelMagCalibration() }
 

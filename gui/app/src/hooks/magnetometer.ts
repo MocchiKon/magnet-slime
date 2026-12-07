@@ -11,8 +11,8 @@ import { log } from '@/utils/logging';
  */
 
 export const MAGNETOMETER_CHANNEL_PATH = '/magnet-slime/magnetometer';
-/** The protocol version this GUI speaks. */
-const MAGNETOMETER_CHANNEL_PROTOCOL = 1;
+/** The protocol version this GUI speaks (2: the guided calibration runs until finish-calibration). */
+const MAGNETOMETER_CHANNEL_PROTOCOL = 2;
 
 export type MagUiState =
   | 'NONE'
@@ -31,6 +31,7 @@ export type GuidedCalibrationResult =
   | 'NONE'
   | 'RUNNING'
   | 'SUCCEEDED'
+  | 'FAILED'
   | 'CANCELLED'
   | 'TIMED_OUT'
   | 'INTERRUPTED';
@@ -41,7 +42,7 @@ export interface MagHello {
   binDirections: [number, number, number][];
   binTarget: number;
   binCapacity: number;
-  guidedCoverage: number;
+  /** Seconds of samples after which a guided calibration nobody ends stops without saving. */
   guidedTimeout: number;
   defaultSensitivity: number;
 }
@@ -50,6 +51,23 @@ export interface MagCalibrationInfo {
   residual: number;
   dipDeg: number;
   headingOffsetDeg: number;
+}
+
+/** Why the samples give no sane calibration. */
+export type MagFitProblem =
+  | 'TOO_FEW_ORIENTATIONS'
+  | 'UNDETERMINED'
+  | 'HIGH_FIT_ERROR'
+  | 'DISTORTED'
+  | 'NEAR_POLE';
+
+/** A fit of the guided calibration's samples: the preview while it runs, the final one after. */
+export interface MagGuidedFit {
+  /** A sane calibration: ending the calibration now saves it. */
+  ok: boolean;
+  /** RMS fit error, a fraction of the field strength; null when none could be computed. */
+  residual: number | null;
+  problem: MagFitProblem | null;
 }
 
 export interface MagTrackerDetail {
@@ -66,9 +84,11 @@ export interface MagTrackerStatus {
   serverFused: boolean;
   allowed: boolean;
   coverage: number;
+  /** Orientations covered out of the 26, 0..1. */
   calibrationProgress: number;
   guided: GuidedCalibrationResult;
   guidedElapsed: number;
+  guidedFit: MagGuidedFit | null;
   calibration: MagCalibrationInfo | null;
   headingCorrectionDeg: number | null;
   driftDegPerMin: number | null;
@@ -96,6 +116,7 @@ export interface MagResult {
 
 export type MagCommand =
   | { type: 'start-calibration'; trackerId: number }
+  | { type: 'finish-calibration'; trackerId: number }
   | { type: 'cancel-calibration'; trackerId: number }
   | { type: 'clear-calibration'; trackerId: number }
   | { type: 'set-sensitivity'; value: number };

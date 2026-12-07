@@ -59,6 +59,40 @@ const RUNNING_STATES = new Set([
   'DISTURBED',
 ]);
 
+/** Fit errors below this are good (green), above it usable (orange). */
+const GOOD_FIT_ERROR = 0.08;
+
+/** A fit error, colored by how good it is; "--" when none could be computed. */
+function FitErrorValue({
+  residual,
+  sane,
+}: {
+  residual: number | null;
+  /** The fit is a sane calibration. */
+  sane: boolean;
+}) {
+  if (residual === null) return <Typography>--</Typography>;
+  return (
+    <Typography
+      whitespace="whitespace-nowrap"
+      color={
+        !sane
+          ? 'text-status-critical'
+          : residual < GOOD_FIT_ERROR
+            ? 'text-status-success'
+            : 'text-orange-400'
+      }
+      id="tracker-settings-magnetometer-percent-precise"
+      vars={{ value: residual * 100 }}
+    />
+  );
+}
+
+/**
+ * The guided calibration: the user turns the tracker in every direction while the server refits
+ * the samples every 2 s, and ends it with Done once the fit is sane (or it ends by itself with all
+ * 26 orientations covered). The sphere and the result stay until Close.
+ */
 function GuidedCalibration({
   trackerId,
   mag,
@@ -70,7 +104,7 @@ function GuidedCalibration({
 }) {
   const { hello } = useMagnetometerGlobal();
   const [sawGuided, setSawGuided] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<MagCommand['type'] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const running = mag.guided === 'RUNNING';
   useEffect(() => {
@@ -80,14 +114,21 @@ function GuidedCalibration({
   // Like Slime Motion Tracker: the outcome is shown when this page saw the calibration run
   const finished = sawGuided && !running;
   const succeeded = finished && mag.guided === 'SUCCEEDED';
+  const failed = finished && mag.guided === 'FAILED';
   const timedOut = finished && mag.guided === 'TIMED_OUT';
+  const fit = mag.guidedFit;
+  const canFinish = running && connected && !!fit?.ok;
 
   const run = async (command: MagCommand) => {
-    setBusy(true);
+    setBusy(command.type);
     setError(null);
     const result = await sendMagnetometerCommand(command);
-    setBusy(false);
-    if (!result.ok) setError(result.error ?? 'UNKNOWN');
+    setBusy(null);
+    // Done just as it ended by itself (every orientation covered): the status shows the result
+    const endedAlready =
+      command.type === 'finish-calibration' &&
+      result.error === 'NOT_CALIBRATING';
+    if (!result.ok && !endedAlready) setError(result.error ?? 'UNKNOWN');
     return result.ok;
   };
 
@@ -97,39 +138,57 @@ function GuidedCalibration({
     return run({ type: 'start-calibration', trackerId });
   };
 
+  const close = () => {
+    setSawGuided(false);
+    setError(null);
+  };
+
   const detail = mag.detail;
   const total = hello?.binDirections.length ?? 26;
   const covered = detail
     ? detail.bins.filter((n) => n >= (hello?.binTarget ?? 3)).length
-    : 0;
-  const progress = running || succeeded ? mag.calibrationProgress : 0;
+    : Math.round(mag.calibrationProgress * total);
+  const progress = covered / total;
+  const shown = running || finished;
 
   const title = running
     ? 'tracker-settings-magnetometer-guided-title-running'
     : succeeded
       ? 'tracker-settings-magnetometer-guided-title-succeeded'
-      : finished
-        ? 'tracker-settings-magnetometer-guided-title-stopped'
-        : 'tracker-settings-magnetometer-guided-title-ready';
+      : failed
+        ? 'tracker-settings-magnetometer-guided-title-failed'
+        : finished
+          ? 'tracker-settings-magnetometer-guided-title-stopped'
+          : 'tracker-settings-magnetometer-guided-title-ready';
   const help = running
     ? 'tracker-settings-magnetometer-guided-help-running'
     : succeeded
       ? 'tracker-settings-magnetometer-guided-help-succeeded'
-      : timedOut
-        ? 'tracker-settings-magnetometer-guided-help-timed_out'
-        : finished
-          ? 'tracker-settings-magnetometer-guided-help-stopped'
-          : 'tracker-settings-magnetometer-guided-help-ready';
+      : failed
+        ? 'tracker-settings-magnetometer-guided-help-failed'
+        : timedOut
+          ? 'tracker-settings-magnetometer-guided-help-timed_out'
+          : finished
+            ? 'tracker-settings-magnetometer-guided-help-stopped'
+            : 'tracker-settings-magnetometer-guided-help-ready';
+  // Why Done is not possible yet, or why it failed
+  const problem = (running || failed) && fit && !fit.ok ? fit.problem : null;
 
   return (
     <div className="flex flex-col gap-3 bg-background-70 rounded-lg p-3">
       <div className="flex justify-between items-center gap-2">
         <Typography
           bold
-          color={succeeded ? 'text-status-success' : undefined}
+          color={
+            succeeded
+              ? 'text-status-success'
+              : failed
+                ? 'text-status-critical'
+                : undefined
+          }
           id={title}
         />
-        {(running || succeeded) && (
+        {shown && (
           <Typography
             bold
             color={
@@ -140,7 +199,7 @@ function GuidedCalibration({
           />
         )}
       </div>
-      {(running || succeeded) && (
+      {shown && (
         <ProgressBar
           progress={progress}
           height={8}
@@ -150,18 +209,18 @@ function GuidedCalibration({
           }
         />
       )}
-      {/* Stays after the end (success or stop) until Done: the user checks what was covered */}
-      {(running || finished) && hello && detail && (
+      {/* From the start until Close, also after the end: the user checks what was covered */}
+      {shown && hello && (
         <div className="flex justify-center">
           <MagnetometerCoverageSphere
             directions={hello.binDirections}
-            bins={detail.bins}
+            bins={detail?.bins ?? []}
             target={hello.binTarget}
-            up={detail.up}
+            up={detail?.up ?? null}
           />
         </div>
       )}
-      {(running || finished) && (
+      {shown && (
         <div className="flex flex-col gap-1">
           <InfoRow labelId="tracker-settings-magnetometer-orientations">
             <Value
@@ -175,20 +234,33 @@ function GuidedCalibration({
               vars={{ value: detail?.samples ?? 0 }}
             />
           </InfoRow>
-          {succeeded && mag.calibration && (
+          {(running || failed) && (
             <InfoRow labelId="tracker-settings-magnetometer-fit_error">
-              <Typography
-                color={
-                  mag.calibration.residual < 0.08
-                    ? 'text-status-success'
-                    : 'text-orange-400'
-                }
-                id="tracker-settings-magnetometer-percent-precise"
-                vars={{ value: mag.calibration.residual * 100 }}
+              <FitErrorValue
+                residual={fit?.residual ?? null}
+                sane={!!fit?.ok}
               />
             </InfoRow>
           )}
+          {succeeded && mag.calibration && (
+            <InfoRow labelId="tracker-settings-magnetometer-fit_error">
+              <FitErrorValue residual={mag.calibration.residual} sane />
+            </InfoRow>
+          )}
         </div>
+      )}
+      {problem && (
+        <Typography
+          color={
+            failed
+              ? 'text-status-critical'
+              : problem === 'TOO_FEW_ORIENTATIONS'
+                ? 'secondary'
+                : 'text-orange-400'
+          }
+          id="tracker-settings-magnetometer-fit_problem"
+          vars={{ problem }}
+        />
       )}
       <Typography color="secondary" id={help} />
       {error && (
@@ -200,43 +272,46 @@ function GuidedCalibration({
       )}
       <div className="flex flex-wrap gap-2">
         {running && (
-          <Button
-            variant="secondary"
-            loading={busy}
-            id="tracker-settings-magnetometer-cancel"
-            onClick={() => run({ type: 'cancel-calibration', trackerId })}
-          />
-        )}
-        {succeeded && (
           <>
             <Button
               variant="primary"
+              loading={busy === 'finish-calibration'}
+              disabled={!canFinish || busy !== null}
               id="tracker-settings-magnetometer-done"
-              onClick={() => setSawGuided(false)}
+              onClick={() => run({ type: 'finish-calibration', trackerId })}
             />
             <Button
               variant="secondary"
-              loading={busy}
-              disabled={!connected}
+              loading={busy === 'cancel-calibration'}
+              disabled={busy !== null}
+              id="tracker-settings-magnetometer-cancel"
+              onClick={() => run({ type: 'cancel-calibration', trackerId })}
+            />
+          </>
+        )}
+        {finished && (
+          <>
+            <Button
+              variant="primary"
+              id="tracker-settings-magnetometer-close"
+              onClick={close}
+            />
+            <Button
+              variant="secondary"
+              loading={busy === 'start-calibration'}
+              disabled={!connected || !RUNNING_STATES.has(mag.state)}
               id="tracker-settings-magnetometer-recalibrate"
               onClick={start}
             />
           </>
         )}
-        {!running && !succeeded && (
+        {!shown && (
           <Button
             variant="primary"
-            loading={busy}
+            loading={busy === 'start-calibration'}
             disabled={!connected || !RUNNING_STATES.has(mag.state)}
             id="tracker-settings-magnetometer-calibrate"
             onClick={start}
-          />
-        )}
-        {finished && !succeeded && (
-          <Button
-            variant="secondary"
-            id="tracker-settings-magnetometer-done"
-            onClick={() => setSawGuided(false)}
           />
         )}
         {!running && mag.calibration && (

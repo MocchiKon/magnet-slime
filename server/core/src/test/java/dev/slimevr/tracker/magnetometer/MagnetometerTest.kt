@@ -9,6 +9,7 @@ import kotlin.math.max
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -55,7 +56,7 @@ class MagnetometerTest {
 				calibrator.add(sim.truth.toMat3d(), Vec3d.of(sim.rawMagnetometer()), 0.5, sim.time)
 			}
 		}
-		assertTrue(calibrator.coverage() >= MagCalibrator.GUIDED_COVERAGE, "coverage ${calibrator.coverage()}")
+		assertTrue(calibrator.coveredBins() >= 16, "orientations covered ${calibrator.coveredBins()}")
 		val cal = assertNotNull(calibrator.fit())
 		assertTrue(cal.residual < 0.03, "residual ${cal.residual}")
 		assertEquals(66.0, deg(cal.dip), 0.5)
@@ -82,6 +83,27 @@ class MagnetometerTest {
 			calibrator.add(sim.truth.toMat3d(), Vec3d.of(sim.rawMagnetometer()), 0.2, sim.time)
 		}
 		assertTrue(calibrator.coverage() < MagCalibrator.MIN_COVERAGE_TO_FIT)
+		assertNull(calibrator.fit())
+		val attempt = calibrator.tryFit()
+		assertEquals(MagFitProblem.TOO_FEW_ORIENTATIONS, attempt.problem)
+		assertNull(attempt.residual)
+	}
+
+	@Test
+	fun calibrationIsRefusedNearAMagneticPoleAndSaysWhy() {
+		val sim = SimulatedTracker(seed = 5, dipDegrees = 88.0, driftDegPerMin = 0.0)
+		val calibrator = MagCalibrator()
+		repeat(30_000) {
+			sim.step(0.01)
+			if (it % 2 == 0) calibrator.add(sim.truth.toMat3d(), Vec3d.of(sim.rawMagnetometer()), 0.5, sim.time)
+		}
+		assertTrue(calibrator.coverage() >= MagCalibrator.MIN_COVERAGE_TO_FIT)
+		val attempt = calibrator.tryFit()
+		assertNull(attempt.calibration)
+		assertFalse(attempt.ok)
+		assertEquals(MagFitProblem.NEAR_POLE, attempt.problem)
+		// The fit itself is fine: only the field is too steep for a heading
+		assertTrue(assertNotNull(attempt.residual) < 0.05, "residual ${attempt.residual}")
 		assertNull(calibrator.fit())
 	}
 

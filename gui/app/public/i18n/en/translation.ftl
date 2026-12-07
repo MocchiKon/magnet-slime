@@ -401,16 +401,28 @@ tracker-settings-magnetometer-fit_error = Fit error
 tracker-settings-magnetometer-guided-title-ready = Guided calibration
 tracker-settings-magnetometer-guided-title-running = Collecting samples
 tracker-settings-magnetometer-guided-title-succeeded = Calibration saved
+tracker-settings-magnetometer-guided-title-failed = Calibration failed
 tracker-settings-magnetometer-guided-title-stopped = Stopped
-tracker-settings-magnetometer-guided-help-ready = Start, then turn the tracker in every direction until the bar is full (about a minute). The tracker also calibrates itself slowly while worn.
-tracker-settings-magnetometer-guided-help-running = Hold the tracker away from metal and slowly turn it in every direction: upside down, on each side, figure eights. Bring each dot of the sphere to the top, under the arrow.
+tracker-settings-magnetometer-guided-help-ready = Start, then turn the tracker in every direction and press Done once the fit error is low (usually within a minute). The tracker also calibrates itself slowly while worn.
+tracker-settings-magnetometer-guided-help-running = Hold the tracker away from metal and slowly turn it in every direction: upside down, on each side, figure eights. Bring each dot of the sphere to the top, under the arrow. Press Done once the fit error is low; with all 26 orientations covered the calibration ends by itself.
 tracker-settings-magnetometer-guided-help-succeeded = The calibration is saved for this tracker. Put it back on and do a quick reset.
-tracker-settings-magnetometer-guided-help-timed_out = Not enough orientations were covered in time. Start again and turn the tracker more slowly, in every direction.
-tracker-settings-magnetometer-guided-help-stopped = The calibration stopped before enough orientations were covered. The calibration in use, if any, is kept.
+tracker-settings-magnetometer-guided-help-failed = Nothing was saved; the calibration in use, if any, is kept. Recalibrate away from metal, speakers and phones.
+tracker-settings-magnetometer-guided-help-timed_out = The calibration was not ended within 15 minutes and stopped without saving anything. Recalibrate and press Done once the fit error is low.
+tracker-settings-magnetometer-guided-help-stopped = The calibration stopped before it was saved. The calibration in use, if any, is kept.
+# Why the samples of the guided calibration give no usable calibration (yet)
+tracker-settings-magnetometer-fit_problem = { $problem ->
+    [TOO_FEW_ORIENTATIONS] Not enough orientations covered yet: keep turning the tracker.
+    [UNDETERMINED] The orientations covered are too alike: turn the tracker in more directions.
+    [HIGH_FIT_ERROR] The samples disagree too much: is there metal, a speaker or a phone nearby?
+    [DISTORTED] The magnetic field looks too distorted: is there metal, a speaker or a phone nearby?
+    [NEAR_POLE] The magnetic field is too steep here (near a magnetic pole) to give a heading.
+   *[other] No usable calibration ({ $problem }).
+}
 tracker-settings-magnetometer-calibrate = Calibrate
 tracker-settings-magnetometer-recalibrate = Recalibrate
 tracker-settings-magnetometer-cancel = Cancel
 tracker-settings-magnetometer-done = Done
+tracker-settings-magnetometer-close = Close
 tracker-settings-magnetometer-clear = Clear calibration
 tracker-settings-magnetometer-clear-modal-title = Clear the magnetometer calibration?
 tracker-settings-magnetometer-clear-modal-description = The tracker forgets its magnetometer calibration and collects samples again: turn it in every direction, or use the guided calibration. Its heading does not jump.

@@ -36,6 +36,24 @@ suspend fun Tracker.startMagCalibration(): MagCommandError? {
 	return null
 }
 
+/**
+ * Ends a running guided calibration (the user's Done) with a fit of the samples collected so
+ * far; null when it ended. Whether it was saved shows in the status: SUCCEEDED with the new
+ * calibration in use, or FAILED (the fit says why) with the calibration in use kept.
+ */
+suspend fun Tracker.finishMagCalibration(): MagCommandError? {
+	if (!context.state.value.hostMagCapable) return MagCommandError.NOT_SERVER_FUSED
+	val fit = magnetometer.finishGuidedCalibration() ?: return MagCommandError.NOT_CALIBRATING
+	publishMagStatus()
+	if (fit.ok) {
+		AppLogger.tracker.info("Magnetometer of ${magLabel()}: guided calibration done")
+	} else {
+		val residual = fit.residual?.let { ", fit error %.1f %%".format(it * 100) } ?: ""
+		AppLogger.tracker.info("Magnetometer of ${magLabel()}: guided calibration failed (${fit.problem}$residual), the calibration in use is kept")
+	}
+	return null
+}
+
 /** Cancels a running guided calibration; null when cancelled. The calibration in use stays. */
 suspend fun Tracker.cancelMagCalibration(): MagCommandError? {
 	if (!context.state.value.hostMagCapable) return MagCommandError.NOT_SERVER_FUSED

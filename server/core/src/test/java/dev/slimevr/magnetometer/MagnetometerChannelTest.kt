@@ -23,6 +23,9 @@ import dev.slimevr.tracker.dispatchImuSample
 import dev.slimevr.tracker.magnetometer.GuidedCalibrationResult
 import dev.slimevr.tracker.magnetometer.HostMagPhase
 import dev.slimevr.tracker.magnetometer.MagCalibration
+import dev.slimevr.tracker.magnetometer.MagFitProblem
+import dev.slimevr.tracker.magnetometer.SimulatedTracker
+import dev.slimevr.tracker.magnetometer.SimulationRunner
 import dev.slimevr.tracker.magnetometer.TrackerMagnetometer
 import dev.slimevr.tracker.reduce
 import io.github.axisangles.ktmath.Quaternion
@@ -41,6 +44,7 @@ import solarxr_protocol.datatypes.MagnetometerStatus
 import solarxr_protocol.datatypes.hardware_info.ImuType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -145,6 +149,8 @@ class MagnetometerChannelTest {
 		val hello = channelJson.parseToJsonElement(session.helloJson()).jsonObject
 		assertEquals("hello", hello["type"]?.jsonPrimitive?.content)
 		assertEquals(26, session.hello().binDirections.size)
+		assertEquals(2, session.hello().protocol)
+		assertEquals(900.0, session.hello().guidedTimeout)
 	}
 
 	@Test
@@ -202,6 +208,75 @@ class MagnetometerChannelTest {
 		assertEquals("BAD_REQUEST", command("""{"type":"start-calibration"}""").error)
 		assertEquals("BAD_REQUEST", command("""{"type":"launch-rocket"}""").error)
 		assertEquals("BAD_REQUEST", command("""not json""").error)
+	}
+
+	@Test
+	fun doneWithoutASaneFitFailsThroughTheChannel() = runTest {
+		val config = buildTestAppConfig(backgroundScope)
+		val appContext = buildAppContext(buildTestVrServer(backgroundScope), config)
+		val raw = buildTracker(backgroundScope, appContext, 1, MagnetometerStatus.DISABLED)
+		buildTracker(backgroundScope, appContext, 2, MagnetometerStatus.ENABLED)
+		runCurrent()
+		val session = MagnetometerChannelSession(appContext)
+
+		suspend fun command(text: String) = assertNotNull(session.handle(text))
+
+		assertTrue(command("""{"type":"start-calibration","trackerId":1}""").ok)
+		raw.dispatchImuSample(rotation = Quaternion.IDENTITY, magnetometer = Vector3(100f, 200f, 300f))
+		val running = session.trackerStatus(1)
+		assertEquals(GuidedCalibrationResult.RUNNING, running.guided)
+		// The preview: one orientation is far too few
+		val preview = assertNotNull(running.guidedFit)
+		assertFalse(preview.ok)
+		assertEquals(MagFitProblem.TOO_FEW_ORIENTATIONS, preview.problem)
+		// No orientation has its 3 samples yet
+		assertEquals(0.0, running.calibrationProgress)
+
+		// Done answers ok: the calibration ended, the status says how
+		val finished = command("""{"type":"finish-calibration","trackerId":1,"id":4}""")
+		assertTrue(finished.ok, "finish: ${finished.error}")
+		assertEquals(4, finished.id)
+		assertEquals("finish-calibration", finished.command)
+		val failed = session.trackerStatus(1)
+		assertEquals(GuidedCalibrationResult.FAILED, failed.guided)
+		assertEquals(MagFitProblem.TOO_FEW_ORIENTATIONS, failed.guidedFit?.problem)
+		assertNull(failed.calibration)
+		assertEquals(MagUiState.UNCALIBRATED, failed.state)
+		assertTrue("\"guidedFit\":{\"ok\":false,\"residual\":null,\"problem\":\"TOO_FEW_ORIENTATIONS\"}" in session.statusJson(), session.statusJson())
+
+		assertEquals("NOT_CALIBRATING", command("""{"type":"finish-calibration","trackerId":1}""").error)
+		assertEquals("NOT_SERVER_FUSED", command("""{"type":"finish-calibration","trackerId":2}""").error)
+		assertEquals("UNKNOWN_TRACKER", command("""{"type":"finish-calibration","trackerId":99}""").error)
+		assertEquals("BAD_REQUEST", command("""{"type":"finish-calibration"}""").error)
+	}
+
+	@Test
+	fun doneSavesTheCalibrationToDevicesConfig() = runTest {
+		val config = buildTestAppConfig(backgroundScope)
+		val appContext = buildAppContext(buildTestVrServer(backgroundScope), config)
+		val tracker = buildTracker(backgroundScope, appContext, 1, MagnetometerStatus.DISABLED)
+		runCurrent()
+		val session = MagnetometerChannelSession(appContext)
+		assertTrue(assertNotNull(session.handle("""{"type":"start-calibration","trackerId":1}""")).ok)
+
+		// The user turns the tracker in hand (simulated time) until the preview is sane
+		val runner = SimulationRunner(SimulatedTracker(seed = 31), tracker.magnetometer)
+		while (session.trackerStatus(1).guidedFit?.ok != true) {
+			runner.run(1.0)
+			assertTrue(runner.tracker.time < 60.0, "no sane fit")
+		}
+		val running = session.trackerStatus(1)
+		assertEquals(GuidedCalibrationResult.RUNNING, running.guided)
+		assertTrue(assertNotNull(running.guidedFit?.residual) < 0.05)
+		assertNull(running.calibration)
+
+		assertTrue(assertNotNull(session.handle("""{"type":"finish-calibration","trackerId":1}""")).ok)
+		runCurrent()
+		val done = session.trackerStatus(1)
+		assertEquals(GuidedCalibrationResult.SUCCEEDED, done.guided)
+		val saved = assertNotNull(tracker.context.state.value.hostMag.calibration)
+		assertEquals(saved.residual, assertNotNull(done.calibration).residual, 1e-4)
+		assertEquals(saved, config.devices.context.state.value.trackers[hardwareIdOf(1)]?.magCalibration)
 	}
 
 	@Test

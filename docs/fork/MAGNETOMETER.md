@@ -69,10 +69,17 @@ table is needed, and the field's inclination (dip) comes out of the fit.
   6.5 % and a 30 % smaller strength-and-inclination error). Replacements carry a heading offset
   that keeps the heading where the previous calibration had it.
 - **Guided** (the tracker page's **Calibrate** button): `TrackerMagnetometer.startGuidedCalibration()`
-  starts from scratch and finishes at 85 % coverage, or gives up after 180 s of samples (the
-  automatic calibration then goes on with what was collected). It only starts while the fusion
-  runs for the tracker. Its outcome (succeeded, cancelled, timed out, interrupted by switching the
-  fusion off) is kept for the user interface.
+  collects samples from scratch (also in a disturbed field, and the automatic calibration pauses)
+  and refits them every 2 s as a preview: fit error, and whether the fit is sane. It runs until
+  the user ends it (**Done**, `finishGuidedCalibration()`) or all 26 orientations are covered,
+  and both end it the same way: a fit made at that moment is saved when it is sane (succeeded),
+  otherwise nothing changes and the reason is kept (failed: too few orientations, orientations too
+  alike, fit error too high, field too distorted, near a magnetic pole). **Cancel** stops it and
+  keeps what was collected for the automatic calibration. A **safety timeout** stops a
+  calibration nobody ends after 15 minutes of samples (`GUIDED_TIMEOUT`) without saving anything:
+  even a sane preview is dropped, and so are the samples, so the automatic calibration starts over.
+  It only starts while the fusion runs for the tracker. Its outcome (succeeded, failed, cancelled,
+  timed out, interrupted by switching the fusion off) is kept for the user interface.
 - Sanity limits: fit error under 15 %, soft-iron stretch under 2.5x, inclination under 85
   degrees (near the magnetic poles the horizontal field is too weak for a heading).
 - Stored per tracker in `devices.json` (`magCalibration`).
@@ -146,9 +153,11 @@ to change.
    tracker is fused, whatever its own toggle says.
 3. Calibrate each tracker once: open it from the home page, **Magnetometer** section,
    **Calibrate**, then away from the PC, speakers and metal furniture turn it slowly in every
-   direction (upside down, on each side, figure eights) until the bar is full, about a minute. The
-   sphere shows which orientations still need samples: bring each dot to the top, under the arrow.
-   Wearing the trackers also calibrates them over time.
+   direction (upside down, on each side, figure eights). The sphere shows which orientations still
+   need samples: bring each dot to the top, under the arrow. **Done** is enabled once the samples
+   give a sane calibration; press it when the fit error is low (a few percent), usually within a
+   minute. With all 26 orientations covered the calibration ends by itself. Wearing the trackers
+   also calibrates them over time.
 4. Do your usual full reset. From then on the heading holds; resets are only needed for mounting.
 
 The home page shows each tracker's magnetometer state next to its status (see
@@ -163,7 +172,7 @@ Measured on a Ryzen 7 7800X3D (JRE 25), by the fusion alone:
 |---|---|---|
 | Rotation packet (speed, restart check, correction) | ~0.08 us | every rotation packet (up to ~165/s per tracker) |
 | Magnetometer sample (binning, filter) | ~0.5 us | every sample (~55/s moving) |
-| Calibration fit (520 samples, 15x15 eigen-decomposition) | ~0.11 ms | every 20 s per tracker (2 s while uncalibrated) |
+| Calibration fit (520 samples, 15x15 eigen-decomposition) | ~0.11 ms | every 20 s per tracker (2 s while uncalibrated or during a guided calibration) |
 | Memory | under 100 KB | per tracker |
 
 For 10 trackers that is under 0.5 ms of CPU per second. The server's existing per-packet work is
@@ -222,11 +231,14 @@ channel client) and `gui/app/src/components/magnetometer/`.
   **Allow magnetometer** toggle and, for trackers the server fuses, the calibration (fit error,
   inclination), the learnt drift, the heading correction applied now and the field of the last
   sample (strength relative to the calibration, inclination). **Calibrate** runs the guided
-  calibration: progress bar, orientations covered out of 26, samples, a sphere of the 26
-  orientation bins turned with the tracker (green: enough samples, purple: some, dim: none; the
-  ringed dot under the arrow is the one being filled), **Cancel**, and at the end **Calibration
-  saved** (with the fit error) or **Stopped**. **Clear calibration** asks first; the tracker
-  then collects samples from scratch, without a heading jump.
+  calibration: progress bar of the orientations covered out of 26, samples, the live fit error
+  (or what is still missing), a sphere of the 26 orientation bins turned with the tracker (green:
+  enough samples, purple: some, dim: none; the ringed dot under the arrow is the one being
+  filled), **Done** (enabled once the samples give a sane calibration) and **Cancel**. When it
+  ends, the sphere stays with the result: **Calibration saved** (with the fit error),
+  **Calibration failed** (with the reason) or **Stopped**, and **Close** and **Recalibrate**.
+  **Clear calibration** asks first; the tracker then collects samples from scratch, without a
+  heading jump.
 - **Settings > Trackers > Magnetometer**: **Anti-disturbance sensitivity** (see [Tuning](#tuning)).
 
 ### Side channel
@@ -244,8 +256,8 @@ Server to GUI:
 
 ```jsonc
 // Once, on connection
-{"type": "hello", "protocol": 1, "binDirections": [[x, y, z], ... 26], "binTarget": 3,
- "binCapacity": 20, "guidedCoverage": 0.85, "guidedTimeout": 180, "defaultSensitivity": 0.5}
+{"type": "hello", "protocol": 2, "binDirections": [[x, y, z], ... 26], "binTarget": 3,
+ "binCapacity": 20, "guidedTimeout": 900, "defaultSensitivity": 0.5}
 
 // When anything changed (checked every 250 ms, every 100 ms while a tracker is subscribed),
 // and every 2 s anyway
@@ -254,9 +266,13 @@ Server to GUI:
    "state": "LOCKED",                        // NONE OFF ON_TRACKER WAITING UNCALIBRATED CALIBRATING ACQUIRING LOCKED DISTURBED
    "offReason": null,                        // GLOBAL or TRACKER when OFF
    "serverFused": true, "allowed": true,     // raw-streaming firmware; the tracker's own toggle
-   "coverage": 0.62, "calibrationProgress": 0.73,
-   "guided": "NONE",                         // NONE RUNNING SUCCEEDED CANCELLED TIMED_OUT INTERRUPTED
+   "coverage": 0.62,                         // automatic calibration: full at 18 of the 26 orientations
+   "calibrationProgress": 0.73,              // orientations covered out of the 26
+   "guided": "NONE",                         // NONE RUNNING SUCCEEDED FAILED CANCELLED TIMED_OUT INTERRUPTED
    "guidedElapsed": 0.0,
+   // Last fit of the guided calibration: preview every 2 s while RUNNING, the final one after
+   // (problem: TOO_FEW_ORIENTATIONS UNDETERMINED HIGH_FIT_ERROR DISTORTED NEAR_POLE), or null
+   "guidedFit": {"ok": true, "residual": 0.043, "problem": null},
    "calibration": {"residual": 0.041, "dipDeg": 66.2, "headingOffsetDeg": 0.0},   // or null
    "headingCorrectionDeg": -12.4, "driftDegPerMin": 0.85,
    "fieldStrength": 1.01, "fieldDipDeg": 65.8,
@@ -277,14 +293,16 @@ GUI to server (`id` is optional and echoed in the result):
 ```jsonc
 {"type": "subscribe", "trackerIds": [3]}                  // detail for these trackers (no answer)
 {"type": "start-calibration", "trackerId": 3, "id": 7}
+{"type": "finish-calibration", "trackerId": 3, "id": 11}  // Done: ok when it ended; "guided" says
+                                                          // SUCCEEDED (saved) or FAILED (guidedFit.problem)
 {"type": "cancel-calibration", "trackerId": 3, "id": 8}
 {"type": "clear-calibration", "trackerId": 3, "id": 9}    // also removes it from devices.json
 {"type": "set-sensitivity", "value": 0.6, "id": 10}       // 0..1, stored in the settings
 ```
 
 Errors: `NOT_SERVER_FUSED` (the tracker does not stream raw samples), `NOT_RUNNING` (the fusion is
-off for it), `NOT_CALIBRATING` (cancel without a calibration running), `UNKNOWN_TRACKER`,
-`BAD_REQUEST`. A new status follows every command at once. The channel is as open as the SolarXR
+off for it), `NOT_CALIBRATING` (finish or cancel without a calibration running, for example
+because it just ended by itself), `UNKNOWN_TRACKER`, `BAD_REQUEST`. A new status follows every command at once. The channel is as open as the SolarXR
 port itself (any local program can use both). Server code: `server/core/.../magnetometer/`; the
 Android server does not serve it.
 
@@ -298,10 +316,14 @@ and scaled, hard and soft iron, noise):
 ./gradlew :server:core:jvmTest --tests "dev.slimevr.tracker.magnetometer.*" --tests "dev.slimevr.magnetometer.*"
 ```
 
-`MagnetometerControlTest` covers the live sensitivity change and the guided calibration
-(complete, cancel, time out, interrupted), `MagnetometerChannelTest` the channel: the status of
-every kind of tracker, the commands and their errors, that a cleared calibration leaves
-`devices.json`, and that the sensitivity reaches every tracker's fusion.
+`MagnetometerControlTest` covers the live sensitivity change and every way a guided calibration
+ends: Done with a sane fit (and that it does not end by itself before all 26 orientations, with a
+preview every 2 s), all 26 orientations covered, Done without a sane fit, a disturbed field
+(failed, with the reason), cancel, the safety timeout (nothing saved, samples dropped) and
+switching the fusion off. `MagnetometerTest` checks the reasons a fit gives. `MagnetometerChannelTest`
+covers the channel: the status of every kind of tracker, the commands and their errors, that
+Done saves the calibration into `devices.json` and a cleared one leaves it, and that the
+sensitivity reaches every tracker's fusion.
 
 On real trackers:
 

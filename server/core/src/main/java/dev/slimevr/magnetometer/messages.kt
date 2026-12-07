@@ -5,6 +5,7 @@ import dev.slimevr.tracker.TrackerState
 import dev.slimevr.tracker.magnetometer.GuidedCalibrationResult
 import dev.slimevr.tracker.magnetometer.HostMagPhase
 import dev.slimevr.tracker.magnetometer.MagCalibrator
+import dev.slimevr.tracker.magnetometer.MagFitProblem
 import dev.slimevr.tracker.magnetometer.TrackerMagnetometer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -16,8 +17,11 @@ import kotlin.math.round
  * text frames, each an object with a "type". Angles are in degrees, ratios in 0..1.
  */
 
-/** Bumped when a message changes in a way an older GUI would misread. */
-const val MAGNETOMETER_CHANNEL_PROTOCOL = 1
+/**
+ * Bumped when a message changes in a way an older GUI would misread. 2: the guided calibration
+ * runs until "finish-calibration" (or every orientation is covered).
+ */
+const val MAGNETOMETER_CHANNEL_PROTOCOL = 2
 
 internal val channelJson = Json {
 	encodeDefaults = true
@@ -74,9 +78,7 @@ data class MagHelloMessage(
 	val binTarget: Int,
 	/** Samples a bin keeps at most. */
 	val binCapacity: Int,
-	/** Coverage at which a guided calibration completes. */
-	val guidedCoverage: Double,
-	/** Seconds after which a guided calibration gives up. */
+	/** Seconds of samples after which a guided calibration nobody ends stops without saving. */
 	val guidedTimeout: Double,
 	val defaultSensitivity: Double,
 )
@@ -117,12 +119,17 @@ data class MagTrackerStatus(
 	val allowed: Boolean,
 	/** Orientation coverage of the collected samples, 0..1. */
 	val coverage: Double,
-	/** Progress of a guided calibration, 0..1 (coverage over the coverage that completes it). */
+	/** Progress of a guided calibration, 0..1: the orientations covered out of the 26. */
 	val calibrationProgress: Double,
 	/** How the last guided calibration went (RUNNING while one runs). */
 	val guided: GuidedCalibrationResult,
 	/** Seconds the running guided calibration has collected samples for. */
 	val guidedElapsed: Double,
+	/**
+	 * The last fit of the guided calibration's samples: a preview refreshed every 2 s while it runs
+	 * (what "finish-calibration" would give), the final fit once it ended. Null before the first.
+	 */
+	val guidedFit: MagGuidedFit?,
 	val calibration: MagCalibrationInfo?,
 	/** Heading correction applied to the tracker now. */
 	val headingCorrectionDeg: Double?,
@@ -147,6 +154,16 @@ data class MagCalibrationInfo(
 )
 
 @Serializable
+data class MagGuidedFit(
+	/** The fit is a sane calibration: ending the calibration now saves it. */
+	val ok: Boolean,
+	/** RMS fit error, as a fraction of the field strength; null when no fit could be computed. */
+	val residual: Double?,
+	/** Why there is no sane calibration, null when [ok]. */
+	val problem: MagFitProblem?,
+)
+
+@Serializable
 data class MagTrackerDetail(
 	/** Samples per orientation bin, in the order of [MagHelloMessage.binDirections]. */
 	val bins: List<Int>,
@@ -159,7 +176,6 @@ internal fun helloMessage(defaultSensitivity: Double) = MagHelloMessage(
 	binDirections = MagCalibrator.binDirections.map { listOf(it.x.rounded(4), it.y.rounded(4), it.z.rounded(4)) },
 	binTarget = MagCalibrator.MIN_PER_BIN,
 	binCapacity = MagCalibrator.PER_BIN,
-	guidedCoverage = MagCalibrator.GUIDED_COVERAGE,
 	guidedTimeout = TrackerMagnetometer.GUIDED_TIMEOUT,
 	defaultSensitivity = defaultSensitivity,
 )
@@ -214,9 +230,10 @@ fun trackerMagStatus(tracker: Tracker, detail: Boolean): MagTrackerStatus {
 		serverFused = fused,
 		allowed = if (fused) state.hostMagChoice != false else state.magStatus == MagnetometerStatus.ENABLED,
 		coverage = snapshot.coverage.rounded(3),
-		calibrationProgress = (snapshot.coverage / MagCalibrator.GUIDED_COVERAGE).coerceIn(0.0, 1.0).rounded(3),
+		calibrationProgress = (snapshot.coveredBins.toDouble() / MagCalibrator.BIN_COUNT).rounded(3),
 		guided = snapshot.guidedResult,
 		guidedElapsed = snapshot.guidedElapsed.rounded(1),
+		guidedFit = snapshot.guidedFit?.let { MagGuidedFit(ok = it.ok, residual = it.residual?.finiteOrNull(4), problem = it.problem) },
 		calibration = calibration?.let {
 			MagCalibrationInfo(
 				residual = it.residual.rounded(4),

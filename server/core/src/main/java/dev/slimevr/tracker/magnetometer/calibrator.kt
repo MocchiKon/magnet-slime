@@ -9,6 +9,40 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Why the collected samples give no sane calibration. */
+enum class MagFitProblem {
+	/** Too few orientations covered (or too few samples) to fit at all. */
+	TOO_FEW_ORIENTATIONS,
+
+	/** The samples do not determine one calibration: the orientations covered are too alike. */
+	UNDETERMINED,
+
+	/** No calibration explains the samples: fit error over [MagCalibrator.MAX_RESIDUAL] (a disturbance while collecting). */
+	HIGH_FIT_ERROR,
+
+	/** The fit stretches the field more than [MagCalibrator.MAX_ANISOTROPY] times along one axis. */
+	DISTORTED,
+
+	/** Inclination over [MagCalibrator.MAX_DIP]: near a magnetic pole the field gives no heading. */
+	NEAR_POLE,
+}
+
+/** A fit of the collected samples: [calibration] when it is sane, otherwise the [problem]. */
+data class MagFit(
+	val calibration: MagCalibration?,
+	val problem: MagFitProblem?,
+	/** RMS fit error, as a fraction of the field strength; null when no fit could be computed. */
+	val residual: Double?,
+) {
+	val ok: Boolean get() = calibration != null
+
+	companion object {
+		fun of(calibration: MagCalibration) = MagFit(calibration, null, calibration.residual)
+
+		fun failed(problem: MagFitProblem, residual: Double? = null) = MagFit(null, problem, residual)
+	}
+}
+
 /**
  * Collects magnetometer samples with the IMU orientation they were taken at, and fits a
  * [MagCalibration] to them.
@@ -61,15 +95,21 @@ internal class MagCalibrator {
 	/** Samples per orientation bin, in the order of [binDirections]. */
 	fun binCounts() = IntArray(BIN_COUNT) { bins[it].size }
 
+	/** Orientation bins with at least [MIN_PER_BIN] samples, out of [BIN_COUNT]. */
+	fun coveredBins() = bins.count { it.size >= MIN_PER_BIN }
+
 	/** How much of the orientation range is covered, 0..1. Not every orientation is easy to reach. */
-	fun coverage(): Double = min(1.0, bins.count { it.size >= MIN_PER_BIN } / BINS_FOR_FULL_COVERAGE)
+	fun coverage(): Double = min(1.0, coveredBins() / BINS_FOR_FULL_COVERAGE)
 
 	private fun samples() = bins.flatMap { it }
 
 	/** Fits a calibration to the collected samples, or null if they do not allow a sane one. */
-	fun fit(): MagCalibration? {
-		if (coverage() < MIN_COVERAGE_TO_FIT) return null
-		return fitSamples(samples().map { it.rotation to it.raw })
+	fun fit(): MagCalibration? = tryFit().calibration
+
+	/** Fits a calibration to the collected samples, saying why when they do not allow a sane one. */
+	fun tryFit(): MagFit {
+		if (coverage() < MIN_COVERAGE_TO_FIT) return MagFit.failed(MagFitProblem.TOO_FEW_ORIENTATIONS)
+		return tryFitSamples(samples().map { it.rotation to it.raw })
 	}
 
 	/**
@@ -133,9 +173,6 @@ internal class MagCalibrator {
 		const val MIN_SAMPLES = 30
 		const val MIN_COVERAGE_TO_FIT = 0.45
 
-		/** Coverage at which a guided calibration (the user turning the tracker in hand) is finished. */
-		const val GUIDED_COVERAGE = 0.85
-
 		/** A replacement must fit at least this well (good fits are around 0.05)... */
 		const val MAX_REPLACING_RESIDUAL = 0.065
 
@@ -173,9 +210,12 @@ internal class MagCalibrator {
 
 		fun binOf(upInSensor: Vec3d): Int = directions.indices.maxBy { directions[it].dot(upInSensor) }
 
-		/** Fits a calibration to (sensor-to-world rotation, raw reading) pairs. */
-		fun fitSamples(samples: List<Pair<Mat3d, Vec3d>>): MagCalibration? {
-			if (samples.size < MIN_SAMPLES) return null
+		/** Fits a calibration to (sensor-to-world rotation, raw reading) pairs, or null if they do not allow a sane one. */
+		fun fitSamples(samples: List<Pair<Mat3d, Vec3d>>): MagCalibration? = tryFitSamples(samples).calibration
+
+		/** Fits a calibration to (sensor-to-world rotation, raw reading) pairs, saying why when they do not allow a sane one. */
+		fun tryFitSamples(samples: List<Pair<Mat3d, Vec3d>>): MagFit {
+			if (samples.size < MIN_SAMPLES) return MagFit.failed(MagFitProblem.TOO_FEW_ORIENTATIONS)
 
 			// Unknowns: x = [K row-major (9), c (3), e (3)]. Each sample gives three rows:
 			// sum_j K_ij m_j + c_i - sum_j R_ji e_j = 0
@@ -197,14 +237,14 @@ internal class MagCalibrator {
 			}
 			val (values, vectors) = symmetricEigen(n, normal)
 			// A well-posed problem has exactly one (near) zero eigenvalue
-			if (values[1] <= 0 || values[0] / values[1] > 0.25) return null
+			val wellPosed = values[1] > 0 && values[0] / values[1] <= 0.25
 
 			val x = vectors[0]
 			var k = Mat3d(DoubleArray(9) { x[it] * RAW_SCALE })
 			var c = Vec3d(x[9], x[10], x[11])
 			var e = Vec3d(x[12], x[13], x[14])
 			val en = e.norm()
-			if (en < 1e-9) return null
+			if (en < 1e-9) return MagFit.failed(MagFitProblem.UNDETERMINED)
 			k = k * (1 / en)
 			c /= en
 			e /= en
@@ -222,17 +262,31 @@ internal class MagCalibrator {
 				sq += d.dot(d)
 			}
 			val residual = sqrt(sq / samples.size)
+			val fitsBadly = !(residual <= MAX_RESIDUAL)
+			if (!wellPosed) {
+				// No calibration either way; say whether the samples disagree or are too alike
+				val problem = if (fitsBadly) MagFitProblem.HIGH_FIT_ERROR else MagFitProblem.UNDETERMINED
+				return MagFit.failed(problem, residual.takeIf { it.isFinite() })
+			}
 
 			// Soft iron stretches the field by at most this much along one axis
 			val (kk, _) = symmetricEigen(3, (k.transposed() * k).a)
 			val anisotropy = sqrt(kk[2] / max(kk[0], 1e-30))
-			if (residual > MAX_RESIDUAL || anisotropy > MAX_ANISOTROPY || abs(dip) > MAX_DIP) return null
+			val problem = when {
+				fitsBadly -> MagFitProblem.HIGH_FIT_ERROR
+				!(anisotropy <= MAX_ANISOTROPY) -> MagFitProblem.DISTORTED
+				!(abs(dip) <= MAX_DIP) -> MagFitProblem.NEAR_POLE
+				else -> null
+			}
+			if (problem != null) return MagFit.failed(problem, residual.takeIf { it.isFinite() })
 
-			return MagCalibration(
-				matrix = k.a.toList(),
-				offset = listOf(c.x, c.y, c.z),
-				dip = dip,
-				residual = residual,
+			return MagFit.of(
+				MagCalibration(
+					matrix = k.a.toList(),
+					offset = listOf(c.x, c.y, c.z),
+					dip = dip,
+					residual = residual,
+				),
 			)
 		}
 	}
