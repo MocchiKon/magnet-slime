@@ -386,8 +386,14 @@ firmware for any board:
   the application, so WiFi settings and IMU calibration stay; it prints how to restore and has a
   dry-run mode.
 - Every board configuration builds; **none of it has run on hardware yet**.
-- The SlimeVR GUI may offer to "update" such trackers to official firmware, which removes the raw
-  stream.
+- Its releases are published as `MocchiKon/magnet-slime-tracker-esp`, tagged
+  `v<upstream firmware version>-mag.<n>`, with upstream's file names. This fork's GUI takes its
+  tracker firmware updates from there only (official SlimeVR boards, over WiFi as upstream): a
+  tracker reporting `0.7.4-mag.1` is offered `0.7.4-mag.2`, one on official `0.7.4` or older is
+  offered the fork's, and nothing replaces newer firmware. A release without a `deploy.json`
+  (upstream's staged rollout) is offered to everyone at once. The DIY firmware tool, which builds
+  official firmware on SlimeVR's server, is hidden. The official SlimeVR GUI still offers official
+  firmware, which removes the raw stream.
 
 ## Tracker firmware
 

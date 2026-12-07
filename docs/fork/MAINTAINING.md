@@ -1,29 +1,46 @@
 # Maintaining the fork
 
 This fork is maintained on its own; it is not meant to be merged upstream. From time to time it
-is brought up to the newest upstream SlimeVR Server and its changes are re-applied on top.
+is brought up to a newer upstream SlimeVR Server release and its changes are re-applied on top.
 
-## Branch and remotes
+## Branch, base and remotes
 
-- One branch, `magnet-slime`: upstream's `server-rewrite` (the branch upstream builds the v22
-  releases from; upstream's `main` is no longer developed) plus this fork's commits.
-- Remotes: `upstream` is `https://github.com/SlimeVR/SlimeVR-Server.git`, `origin` is the fork on
-  GitHub.
-- The companion firmware forks are kept the same way: `A:\magnet-slime\SlimeVR-Tracker-ESP`
-  (branch `raw-magnetometer` on upstream `main`) and the nRF tracker firmware used by the Ibis
-  trackers (see the README's Ibis section).
+- One branch, `magnet-slime`: an upstream **release tag** plus this fork's commits. It follows
+  upstream's releases, not a moving branch (upstream builds the v22 releases from
+  `server-rewrite`; its `main` is no longer developed), so every fork release is a known upstream
+  release plus the fork's changes.
+- **Based on: `v22.0.0-rc.6`** (`0f649034a`). Update this line with every move to a new tag. To see
+  it from the repository (the nearest upstream tag, skipping the fork's own release tags):
 
-## Updating to a newer upstream
+  ```powershell
+  git describe --tags --abbrev=0 --match "v*" --exclude "*-mag.*"
+  git log --oneline v22.0.0-rc.6..magnet-slime   # the fork's commits on top of it
+  ```
+
+- Fork releases are tagged `v<upstream tag>-mag.<n>` (`v22.0.0-rc.6-mag.1`, `-mag.2`... ; after a
+  move to a new upstream tag, `n` starts again at 1). The app's update check and the firmware
+  update order versions this way (`gui/app/src/utils/fork-version.ts`); releasing is described in
+  [RELEASING.md](RELEASING.md).
+- Remotes: `upstream` is `https://github.com/SlimeVR/SlimeVR-Server.git`, `origin` is the fork,
+  `https://github.com/MocchiKon/magnet-slime.git`.
+- The companion firmware forks: `A:\magnet-slime\SlimeVR-Tracker-ESP` (branch `raw-magnetometer`
+  on upstream `main`; on GitHub `MocchiKon/magnet-slime-tracker-esp`, whose releases
+  `v<upstream firmware version>-mag.<n>` the app offers as tracker firmware updates) and the nRF
+  tracker firmware used by the Ibis trackers (see the README's Ibis section).
+
+## Updating to a newer upstream release
 
 ```powershell
-git fetch upstream
-git rebase upstream/server-rewrite
+git fetch upstream --tags
+git describe --tags --abbrev=0 --match "v*" --exclude "*-mag.*"   # the tag the fork is on now
+git rebase --onto <new tag> <old tag> magnet-slime                # e.g. --onto v22.0.0 v22.0.0-rc.6
 git submodule update --init --recursive
 ```
 
-Rebasing keeps the fork's commits as a readable list on top of upstream (`git log
-upstream/server-rewrite..magnet-slime`). Resolve conflicts with the map below, then check and build
-from the repository root (JDK 25 required):
+`--onto` moves exactly the fork's commits (those after the old tag) onto the new tag, whatever
+else upstream's branches did meanwhile. Rebasing keeps them as a readable list on top of upstream
+(`git log <new tag>..magnet-slime`). Then update the **Based on** line above. Resolve conflicts
+with the map below, then check and build from the repository root (JDK 25 required):
 
 ```powershell
 ./gradlew spotlessApply
@@ -54,6 +71,8 @@ New files (no conflicts expected):
 - GUI: `gui/app/src/hooks/magnetometer.ts` (the channel client), `gui/app/src/components/magnetometer/`,
   `gui/app/src/components/commons/icon/CompassIcon.tsx`,
   `gui/app/src/components/settings/pages/components/MagnetometerSensitivitySetting.tsx`.
+- GUI: `gui/app/src/utils/fork-version.ts` (orders `v<upstream version>-mag.<n>` versions) and
+  its test `gui/app/test/fork-version.test.ts`.
 - `tools/build-fork.ps1`, `tools/install-fork.ps1`.
 
 Hooks in upstream files (where conflicts can happen):
@@ -76,7 +95,14 @@ Hooks in upstream files (where conflicts can happen):
 | `gui/app/src/components/tracker/TrackerSettings.tsx` | `TrackerMagnetometerSection` first in the settings column; the old per-tracker toggle moved into it | First section of the tracker page |
 | `gui/app/src/components/settings/pages/components/MagnetometerToggleSetting.tsx` | `embedded` variant (the toggle without its title) | Keep the toggle's RPC logic in one place |
 | `gui/app/src/components/settings/pages/TrackersSettings.tsx` | `magSensitivity` row in the Magnetometer group | Next to the global magnetometer toggle |
-| `gui/app/public/i18n/en/translation.ftl` | `magnetometer-state-*`, `tracker-settings-magnetometer*`, `settings-general-tracker_mechanics-mag_sensitivity*` | English only; other languages fall back to it |
+| `gui/app/public/i18n/en/translation.ftl` | `magnetometer-state-*`, `tracker-settings-magnetometer*`, `settings-general-tracker_mechanics-mag_sensitivity*`; `version_update-description` and `firmware_update-devices-description` name this fork | English only; other languages fall back to it |
+| `gui/app/src/App.tsx` (again) | `GH_REPO` is `MocchiKon/magnet-slime`; `fetchReleases` orders tags with `fork-version.ts` instead of `semver.coerce`; the `firmware-tool` onboarding route is removed | The app's own repository and its update check must stay the fork's, or users get upstream releases offered |
+| `gui/app/src/components/TopBar.tsx`, `VersionUpdateModal.tsx` | Update links go to the fork's latest release on every OS (upstream's Windows link, slimevr.dev/download, installs upstream); the dialog compares with `fork-version.ts` and remembers under `magnetSlimeLastVersionFound` | Same |
+| `gui/electron/main/urls.ts` | `github.com/MocchiKon/magnet-slime` and `-tracker-esp` in the allowlist | Without it the app refuses to open the fork's pages |
+| `gui/electron/main/index.ts` | `FIRMWARE_REPO`: firmware releases and assets from `MocchiKon/magnet-slime-tracker-esp` | Tracker firmware updates must come from the fork's firmware |
+| `gui/app/src/hooks/firmware-update.ts` | Releases ordered and compared with `fork-version.ts`; boards without a file not offered; `deploy.json` optional; cache keys `magnet-slime-firmware-*` (the storage is shared with an upstream install) | Wherever the GUI decides that a tracker needs an update |
+| `gui/app/src/components/settings/settings-pages.tsx`, `SettingsSidebar.tsx`, `SettingsLayout.tsx` | The DIY firmware tool's page, link and menu entry are removed (it builds official firmware on SlimeVR's build server); its code stays | Any new entry point to the firmware tool must go too |
+| `gui/app/package.json` | `test` script (Node's test runner) | Keep; upstream has no GUI tests |
 
 The invariant to keep: **the heading correction is applied once, where the tracker's own rotation
 enters the server**, and everything downstream (resets, refresh of the rotation from the stored

@@ -4,9 +4,8 @@ An unofficial fork of [SlimeVR Server](https://github.com/SlimeVR/SlimeVR-Server
 trackers' **magnetometers on the server** to stop heading (yaw) drift. It is not affiliated with
 or endorsed by SlimeVR B.V.
 
-Everything else is upstream SlimeVR Server, release line v22 (upstream branch
-`server-rewrite`). The fork is maintained on its own and brought up to newer upstream versions
-from time to time.
+Everything else is upstream SlimeVR Server, release `v22.0.0-rc.6` (see [Branch](#branch)). The
+fork is maintained on its own and brought up to newer upstream releases from time to time.
 
 ## What it adds
 
@@ -42,6 +41,9 @@ How it works, its limits and how to test it: [docs/fork/MAGNETOMETER.md](docs/fo
 | `devices.json` | | Adds `magCalibration` and `hostMagEnabled` per tracker (ignored by upstream builds) |
 | Server log | | Magnetometer progress: coverage, calibration quality, lock, disturbances |
 | Trackers without a raw magnetometer stream (official ESP firmware, HID trackers that fuse on the tracker or have none) | | Unchanged |
+| App update check and download links | SlimeVR releases (slimevr.dev on Windows) | This fork's releases on GitHub (`MocchiKon/magnet-slime`), ordered as `v<upstream version>-mag.<n>`; builds without a tag do not check |
+| Tracker firmware updates (official SlimeVR WiFi boards) | Official SlimeVR-Tracker-ESP releases | This fork's firmware releases (`MocchiKon/magnet-slime-tracker-esp`, `v<upstream firmware version>-mag.<n>`), offered over official firmware of the same or an older version |
+| DIY firmware tool (builds official firmware on SlimeVR's server) | In the settings | Hidden |
 
 Performance cost: under 0.1 us per rotation packet and about 0.5 us per magnetometer sample
 (measured), plus a 0.1 ms calibration refit every 20 s per tracker.
@@ -149,8 +151,10 @@ start SlimeVR. Put the backup back to undo.
 
 ## Branch
 
-One branch, `magnet-slime`: upstream's `server-rewrite` plus this fork's commits on top. Updating
-to a newer upstream: [docs/fork/MAINTAINING.md](docs/fork/MAINTAINING.md).
+One branch, `magnet-slime`: an upstream release tag (now `v22.0.0-rc.6`) plus this fork's commits
+on top. Fork releases are tagged `v<upstream tag>-mag.<n>`, the first `v22.0.0-rc.6-mag.1`. Which
+tag the fork is on, and moving it to a newer upstream release:
+[docs/fork/MAINTAINING.md](docs/fork/MAINTAINING.md).
 
 ## Upstream documentation
 
