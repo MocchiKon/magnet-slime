@@ -1,77 +1,110 @@
-# SlimeVR Server
-Server app for SlimeVR ecosystem
+# magnet-slime
 
-Server orchestrates communication between multiple sensors and integrations, like SteamVR.
+An unofficial fork of [SlimeVR Server](https://github.com/SlimeVR/SlimeVR-Server) that uses the
+trackers' **magnetometers on the server** to stop heading (yaw) drift. It is not affiliated with
+or endorsed by SlimeVR B.V.
 
-Sensors implementations:
-* [SlimeVR Tracker for ESP](https://github.com/SlimeVR/SlimeVR-Tracker-ESP) - ESP microcontrollers and multiple IMUs are supported
-* [owoTrack Mobile App](https://github.com/abb128/owoTrackVRSyncMobile) - use phones as trackers (limited functionality and compatibility)
-* [SlimeVR Wrangler](https://github.com/carl-anders/slimevr-wrangler) - use Nintendo Switch Joycon controllers as trackers
+Everything else is upstream SlimeVR Server, release line v22 (upstream branch
+`server-rewrite`). The fork is maintained on its own and brought up to newer upstream versions
+from time to time.
 
-Integrations:
-* Use [SlimeVR OpenVR Driver](https://github.com/SlimeVR/SlimeVR-OpenVR-Driver) as a driver for SteamVR.
-* Use built-in OSC Trackers support for FBT integration with VRChat, PCVR or Standalone.
-* Use built-in VMC support for sending and receiving tracking data to and from other apps such as VSeeFace.
-* Export recordings as .BVH files to integrate motion capture data into 3d applications such as Blender.
+## What it adds
 
-## Installing
-It's highly recommended to install using the installer downloadable here: https://github.com/SlimeVR/SlimeVR-Installer/releases/latest/download/slimevr_web_installer.exe
+- **Heading drift removal.** For trackers whose firmware sends raw magnetometer samples but only
+  fuses gyro and accelerometer, the server estimates the heading of the earth's field and corrects
+  the tracker's drifting heading with it. Yaw resets are needed far less often.
+- **Automatic magnetometer calibration.** Gain, soft iron, hard iron and how the magnetometer chip
+  is mounted relative to the IMU are fitted from the IMU orientation. No per-board axis tables:
+  any tracker that streams raw samples next to its orientation works. Calibrations are stored per
+  tracker and improved during use.
+- **Disturbance rejection ("anti-mag").** Samples whose field strength, inclination or heading do
+  not fit (a phone next to a tracker, speakers, metal furniture) are rejected or weighted down.
+  The learnt gyro drift keeps the heading meanwhile.
+- **Recovery without resets.** A tracker that restarts its own fusion (button, reboot) gets its
+  heading back from the magnetometer; sleep and radio gaps are ridden through.
+- **No jumps.** Turning the feature on, finishing a calibration or turning it off never makes a
+  tracker jump.
+- **The magnetometer toggles work for HID trackers.** Upstream left them as a TODO; here they
+  switch the server-side fusion.
 
-Latest setup instructions are [in our docs](https://docs.slimevr.dev/server/index.html).
+How it works, its limits and how to test it: [docs/fork/MAGNETOMETER.md](docs/fork/MAGNETOMETER.md).
 
-## Building & Contributing
-For information on building and contributing to the codebase, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Differences from upstream
 
-For an overview of the server architecture and design guidelines, see [server/README.md](server/README.md).
+| | Upstream SlimeVR Server | This fork |
+|---|---|---|
+| Raw magnetometer from HID trackers | Shown in the IMU visualizer only | Calibrated and fused into the heading |
+| WiFi trackers running Slime Motion Tracker's ESP firmware (raw magnetometer in packet 210) | Packet ignored | Calibrated and fused into the heading |
+| Magnetometer setting default | Off | On (new settings files; existing ones keep their stored value) |
+| Magnetometer toggles for HID trackers | No effect (TODO) | Global setting and per-tracker toggle switch the server-side fusion of raw-streaming trackers |
+| Tracker magnetometer status | As reported by the firmware | Firmware status kept separately; `magStatus` is the effective one ("Enabled" while the server fuses it) |
+| Stay Aligned | Skips trackers whose magnetometer is enabled | Skips trackers whose heading a magnetometer actually holds |
+| `devices.json` | | Adds `magCalibration` and `hostMagEnabled` per tracker (ignored by upstream builds) |
+| Server log | | Magnetometer progress: coverage, calibration quality, lock, disturbances |
+| Trackers without a raw magnetometer stream (official ESP firmware, HID trackers that fuse on the tracker or have none) | | Unchanged |
 
-## Translating
+Performance cost: under 0.1 us per rotation packet and about 0.5 us per magnetometer sample
+(measured), plus a 0.1 ms calibration refit every 20 s per tracker.
 
-Translation is done via Pontoon at [i18n.slimevr.dev](https://i18n.slimevr.dev/). Please join our [Discord translation forum](https://discord.com/channels/817184208525983775/1050413434249949235) to coordinate.
+## What trackers need
 
-## License clarification
-**SlimeVR software** (including server, firmware, drivers, installer, documents, and others - see
-licence for each case specifically) **is distributed under a dual MIT/Apache 2.0 License
-([LICENSE-MIT] and [LICENSE-APACHE]). The software is the copyright of the SlimeVR
-contributors.**
+Firmware that
 
-**However, these licenses have some limits, and if you wish to distribute software based
-on SlimeVR, you need to be aware of them:**
+1. sends its normal 6-axis orientation,
+2. also sends raw magnetometer samples (any units, any axes, uncalibrated), about 50/s while
+   moving and 5/s or more at rest: over HID (legacy packet type 4 or v3 `MAGNETOMETER` packets,
+   with the magnetometer reported as present but not in use), or over WiFi in Slime Motion
+   Tracker's packet 210.
 
-* When distributing any software that uses or is based on SlimeVR, you have to provide
-  to the end-user at least one of the original, unmodified [LICENSE-MIT] or
-  [LICENSE-APACHE] files from SlimeVR. This includes the `Copyright (c) 2020 Eiren Rain
-  and SlimeVR Contributors` part of the license. It is insufficient to use a generic MIT
-  or Apache-2.0 License, **it must be the original license file**.
-* This applies even if you distribute software without the source code. In this case,
-  one way to provide it to the end-user is to have a menu in your application that lists
-  all the open source licenses used, including SlimeVR's.
+| Firmware | Works? |
+|---|---|
+| SlimeVR-Tracker-nRF 0.6.9 + raw-stream patch (what this fork was developed with: ICM-45686 with a QMC6309 behind its I2C master) | Yes |
+| Official SlimeVR-Tracker-nRF | No: it has no raw stream; with a magnetometer it fuses it on the tracker |
+| Official SlimeVR-Tracker-ESP (WiFi) | No: it sends no raw magnetometer. On ICM-45686 boards it detects the QMC6309 but never reads it; BNO08x trackers fuse their own magnetometer |
+| [Slime Motion Tracker](https://github.com/nicolas-riera/Slime-Motion-Tracker)'s patched ESP firmware | Yes: it makes the QMC6309 on the ICM-45686 work and streams it in packet 210 |
+| This fork's ESP firmware (SlimeVR-Tracker-ESP, branch `raw-magnetometer`) | Yes (not yet tried on hardware): ICM-45686 with an auxiliary magnetometer, and BNO08x (experimental); includes a flashing script with backup |
 
-Please refer to the [LICENSE-MIT] and [LICENSE-APACHE] files if you are at any point
-uncertain what the exact requirements are.
+Trackers that do not stream raw samples behave exactly as upstream.
 
-## Trademark and Logo use
-**SlimeVR is a trademark or a registered trademark of SlimeVR B.V. Usage of SlimeVR software, hardware, or other intellectual property in this or other repositories does not grant you the right to use SlimeVR trademark as your own.**
+## Using it
 
-For more information, please refer to the [TRADEMARK].
+1. Build the server jar (below) and put it into your SlimeVR installation, or run your own build.
+2. Tracker settings, group **Magnetometer**: **Use magnetometer on all IMU trackers that support
+   it** must be on. It is on by default for new settings, but a settings file written by an
+   earlier SlimeVR keeps "off": turn it on once.
+3. Turn each tracker slowly in every direction for 30 to 60 s, away from the PC, speakers and
+   metal. The server log (`%AppData%\dev.slimevr.SlimeVR\logs`) reports
+   `Magnetometer of ... calibrated` and then `locked`.
+4. Full reset as usual.
 
-## Contributions
-Any contributions submitted for inclusion in this repository will be dual-licensed under
-either:
+There is no GUI for the calibration state yet: the tracker page shows "Magnetometer: Enabled", the
+details are in the log.
 
-- MIT License ([LICENSE-MIT])
-- Apache License, Version 2.0 ([LICENSE-APACHE])
+## Building
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for
-inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual
-licensed as above, without any additional terms or conditions.
+Same as upstream ([CONTRIBUTING.md](CONTRIBUTING.md)): JDK 25, then
 
-You also certify that the code you have used is compatible with those licenses or is
-authored by you. If you're doing so on your work time, you certify that your employer is
-okay with this and that you are authorized to provide the above licenses.
+```
+./gradlew :server:desktop:shadowJar
+```
 
-[LICENSE-MIT]: LICENSE-MIT
-[LICENSE-APACHE]: LICENSE-APACHE
-[TRADEMARK]: TRADEMARK.md
+The jar is `server/desktop/build/libs/slimevr.jar`. To try it in an installed SlimeVR of the same
+release line, close SlimeVR, back up `slimevr.jar` in the installation folder, replace it, and
+start SlimeVR. Put the backup back to undo.
 
+## Branch
 
-*if you read this, u cute*
+One branch, `magnet-slime`: upstream's `server-rewrite` plus this fork's commits on top. Updating
+to a newer upstream: [docs/fork/MAINTAINING.md](docs/fork/MAINTAINING.md).
+
+## Upstream documentation
+
+Upstream's README, installation and setup guides: <https://github.com/SlimeVR/SlimeVR-Server>
+and <https://docs.slimevr.dev/>. Server architecture: [server/README.md](server/README.md).
+
+## License
+
+Like upstream, dual-licensed under MIT or Apache-2.0 ([LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE)), at your option. The original license files of SlimeVR are kept
+unmodified as required. SlimeVR is a trademark of SlimeVR B.V.; see [TRADEMARK.md](TRADEMARK.md).
+Contributions to this fork are accepted under the same dual license.

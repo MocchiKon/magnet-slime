@@ -1,0 +1,278 @@
+# Server-side magnetometer fusion
+
+How the magnetometer support of this fork works, what it needs from a tracker, how to tune
+and test it, and its limits.
+
+## The problem
+
+Most SlimeVR trackers fuse only the gyroscope and the accelerometer ("6-axis"). Gravity fixes
+pitch and roll, but nothing fixes the heading (yaw): it drifts by the residual gyro bias,
+typically 0.5 to 4 degrees per minute. That is why yaw resets are needed every 10 to 20 minutes.
+
+A magnetometer gives an absolute heading reference. Fusing it on the tracker works when the
+magnetometer is well calibrated and the field is clean, which indoors it often is not. This fork
+fuses it on the server instead, where there is time and memory for a careful calibration and for
+rejecting disturbances, and where it works the same for every tracker model.
+
+## What the tracker must send
+
+- Its normal 6-axis orientation (quaternion), as always.
+- Raw magnetometer samples, in any units and any axis order, uncalibrated.
+- A magnetometer status of **present but not in use** (`DISABLED`). This is how the server knows
+  the samples are raw and the orientation does not use them. A tracker that fuses the
+  magnetometer itself reports `ENABLED` and is left alone.
+
+Supported inputs:
+
+| Input | Samples | Notes |
+|---|---|---|
+| HID legacy protocol (nRF 0.6.x receivers), packet type 4 | quaternion + magnetometer in one packet | Same quaternion as the sample: exact pairing |
+| HID v3 protocol, `MAGNETOMETER` packets | separate from rotation | Paired with the latest rotation |
+| UDP, packet 210 (Slime Motion Tracker's ESP firmware extension: sensor id, x, y, z as big-endian int16 raw counts) | separate from rotation, also inside bundles | Paired with the latest rotation. Such a tracker reports no magnetometer of its own: receiving packet 210 marks it as raw-streaming |
+| UDP, official SlimeVR-Tracker-ESP | none | The SlimeVR protocol has no raw magnetometer packet (packet 9 is deprecated) |
+
+Rates: about 50 Hz while moving and 5 to 15 Hz at rest work well. Below about 5 Hz the
+fusion still works but reacts more slowly.
+
+The nRF firmware used to develop this streams type 4 packets instead of every third rotation
+packet while moving (about 55/s) and one every 132 ms at rest. See
+[Tracker firmware](#tracker-firmware) below.
+
+## How it works
+
+Code: `server/core/src/main/java/dev/slimevr/tracker/magnetometer/`.
+
+### Calibration (`calibrator.kt`)
+
+For every sample k with the IMU orientation R_k (sensor to world), the calibrated reading must be
+the earth field e seen from the sensor:
+
+```
+K * raw_k + c = R_k^T * e
+```
+
+This is linear in the 15 unknowns (the 3x3 matrix K, the offset c, the field e), so the
+least-squares solution is the eigenvector of the smallest eigenvalue of a 15x15 normal matrix,
+scaled so that |e| = 1. K absorbs gain, soft iron and the mounting of the magnetometer chip
+relative to the IMU (axis order, signs, small rotations), c the hard iron. So no per-board axis
+table is needed, and the field's inclination (dip) comes out of the fit.
+
+- Samples are binned by the direction of "up" in the sensor frame (26 directions), 20 per bin,
+  so that hours in one orientation cannot crowd out the others.
+- Samples are stored with the corrected orientation, which neither drifts nor jumps when the
+  tracker's fusion restarts, so samples hours apart still agree. None are taken while a restart is
+  being checked. Before the first calibration (nothing corrects the drift yet) they expire after
+  10 minutes and a suspected restart clears them.
+- **Automatic**: while the fusion runs, samples are collected during normal use. Without a
+  calibration a fit is tried every 2 s once 45 % of the orientation range is covered. With one, a
+  new fit replaces it every 20 s only if it explains the samples clearly better (fit error under
+  6.5 % and a 30 % smaller strength-and-inclination error). Replacements carry a heading offset
+  that keeps the heading where the previous calibration had it.
+- **Guided** (API ready, no GUI yet): `TrackerMagnetometer.startGuidedCalibration()` starts from
+  scratch and finishes at 85 % coverage.
+- Sanity limits: fit error under 15 %, soft-iron stretch under 2.5x, inclination under 85
+  degrees (near the magnetic poles the horizontal field is too weak for a heading).
+- Stored per tracker in `devices.json` (`magCalibration`).
+
+### Heading filter (`heading-filter.kt`)
+
+A Kalman filter estimates the heading of the field in the tracker's drifting world frame, its
+drift rate (the residual gyro bias about the vertical) and the drift rate's slope against the IMU
+temperature. The heading correction applied to the tracker is the change of that heading.
+
+- The magnetometer heading is a noisy measurement whose errors decorrelate slowly (indoor fields
+  vary by degrees across a room): 8 degrees per 2 s of samples. The gyro drift is learnt while the
+  field is clean, so during a disturbance the heading drifts much less than the raw one.
+- **Disturbance rejection**: a sample is rejected when the field strength or inclination differs
+  from the expected one (by default 21 % / 10 degrees), or when its heading is further from the
+  prediction than the gyro can explain. Near-misses are weighted down smoothly. A still tracker's
+  repeated samples count less and less (it keeps seeing the same local disturbance).
+- **Local reference**: the expected strength and inclination follow the field where the player
+  is (another room, a building's steel) while the heading agrees with the gyro.
+- **Relocks**:
+  - after an IMU glitch (a jump faster than any limb): the next clean samples set the heading;
+  - after a possible fusion restart (a silence of 80 ms or more followed by a turn about the
+    vertical of over 10 degrees plus 1.5 times what the angular speed before the silence explains,
+    for example the tracker's button or a reboot): 0.5 s of clean field decides; an offset over 25
+    degrees is taken as a restart and undone with a glide, a smaller one is ignored (it was a radio
+    gap or a wake from sleep);
+  - while rejected, an offset that stays the same while the tracker turns by 90 degrees over 4 s is
+    taken as the truth (a disturbance would change with the orientation; drift does not);
+  - in a clean field, an offset of 15 degrees or more that stays put for 1.5 s while the tracker
+    turns 30 degrees is taken at once instead of the slow Kalman pull.
+- Heading jumps reach the output with a 0.3 s glide.
+
+### Per tracker (`tracker-magnetometer.kt`)
+
+- Estimates the angular speed from the orientation stream (samples above 6 rad/s are skipped
+  because orientation and field are not simultaneous) and detects restarts and glitches. Packets
+  are timestamped when the server handles them and HID delivers them in bursts, so a glitch (a
+  jump over 20 degrees faster than 40 rad/s) is measured over at least 30 ms.
+- Applies the correction `Ry(anchor - heading)` to every orientation before the rest of the server
+  sees it. The anchor is set when a heading is first taken so that the correction continues from
+  its current value: **enabling the feature, finishing a calibration or clearing one never makes
+  a tracker jump**. Disabling it keeps the last correction.
+
+### Integration
+
+| Where | What |
+|---|---|
+| `tracker/imu-sample.kt` | `Tracker.dispatchImuSample()`: inputs hand orientation and magnetometer to the fusion and dispatch the corrected rotation |
+| `hid/behaviours/legacy/rotation.kt`, `hid/behaviours/v3/motion.kt` | HID inputs use it |
+| `hid/behaviours/legacy/device-info.kt`, `hid/behaviours/v3/sensor-info.kt` | Firmware magnetometer status goes to `SetFirmwareMagStatus` |
+| `tracker/module.kt`, `tracker/reducer.kt` | `firmwareMagStatus`, `hostMag`, `hostMagChoice`, `globalMagEnabled` in the tracker state; `magStatus` stays the effective status shown in the GUI, computed from the firmware status, the global setting and the tracker's choice |
+| `tracker/behaviours/magnetometer.kt` | Mirrors the global setting, switches the fusion on and off, logs its progress |
+| `tracker/behaviours/config.kt`, `config/devices.kt` | Calibration (`magCalibration`) and choice (`hostMagEnabled`) persisted per tracker |
+| `tracker/behaviours/stay-aligned.kt` | Stay Aligned skips a tracker once the magnetometer actually holds its heading |
+| `solarxr/rpc/mag.kt` | The per-tracker magnetometer toggle sets the tracker's choice for HID trackers; the global one works through the mirrored setting |
+
+Because the correction is applied where the rotation enters the server, resets, mounting,
+acceleration, the skeleton and every output see a heading that does not drift. Nothing else had
+to change.
+
+## Using it
+
+1. In the SlimeVR GUI, tracker settings, group **Magnetometer**: **Use magnetometer on all IMU
+   trackers that support it** must be on. This fork turns it on by default for new settings files;
+   files written before keep their stored value. Every tracker that streams raw samples gets the fusion;
+   each tracker's page has its own **Allow magnetometer** toggle (on by default). With the global
+   setting off, no tracker is fused, whatever its own toggle says.
+2. Calibrate each tracker once: away from the PC, speakers and metal furniture, turn it slowly in
+   every direction (upside down, on each side, figure eights) for 30 to 60 s. The server log says
+   when it is calibrated. Wearing the trackers also calibrates them over time.
+3. Do your usual full reset. From then on the heading holds; resets are only needed for mounting.
+
+The tracker page shows **Magnetometer: Enabled** while the server fuses it. The detailed state
+(collecting, calibrated, locked, disturbed) is only in the server log for now:
+`%AppData%\dev.slimevr.SlimeVR\logs\slimevr-server_*.log`, lines starting with
+`Magnetometer of`.
+
+## Performance
+
+Measured on a Ryzen 7 7800X3D (JRE 25), by the fusion alone:
+
+| Work | Cost | How often |
+|---|---|---|
+| Rotation packet (speed, restart check, correction) | ~0.08 us | every rotation packet (up to ~165/s per tracker) |
+| Magnetometer sample (binning, filter) | ~0.5 us | every sample (~55/s moving) |
+| Calibration fit (520 samples, 15x15 eigen-decomposition) | ~0.11 ms | every 20 s per tracker (2 s while uncalibrated) |
+| Memory | under 100 KB | per tracker |
+
+For 10 trackers that is under 0.5 ms of CPU per second. The server's existing per-packet work is
+far larger. No added latency: the correction is one quaternion multiplication.
+
+On the tracker side (not this repository), streaming the magnetometer costs radio air time and
+battery: on the nRF firmware a type 4 packet replaces a rotation packet, so the packet rate does
+not grow, but the magnetometer reads and the magnetometer itself draw current (estimated 0.7 to
+1.2 mA while moving).
+
+## Limits and known issues
+
+- **A uniform field change cannot be told apart from the earth field.** If the field differs the
+  same way in every orientation (another room, near a steel beam), it is taken as the local field
+  after a while (that is what the relock is for). The heading is then off by the angle the local
+  field differs from the earth field there. Typical indoor differences: up to 10 degrees from
+  place to place.
+- **Lying on a metal bed frame or next to speakers** is a strong, position-dependent disturbance.
+  The filter then holds the heading on the gyro and the learnt drift, which is still better than
+  without the magnetometer, but not drift free.
+- **Absolute north is not used**: the correction is anchored per server session, so a full reset
+  is still needed after starting the server, as always.
+- **First calibration takes orientation variety.** A tracker worn on a leg only sees a few
+  orientations: turn it in hand once, or the automatic calibration may take a long time.
+- **Near the magnetic poles** (inclination over 85 degrees) calibration is refused.
+- **No GUI for the details yet**: calibration progress, lock state and a calibrate button need a
+  SolarXR protocol extension and GUI work (planned).
+- **The magnetometer toggle cannot switch the tracker's own magnetometer over HID.** For
+  trackers that fuse it themselves, the toggle answers with the current state.
+- If a tracker's magnetometer is not found at a cold start, the tracker reports none and the
+  fusion stops until it is found again.
+
+## Tuning
+
+`MagHeadingSettings` (in `heading-filter.kt`) holds every constant with a comment. They are not
+exposed in the GUI. `sensitivity` (0 tolerant, 1 strict, default 0.5) is the one most likely to be
+worth exposing.
+
+## Testing
+
+Unit tests drive the fusion with a simulated tracker (drifting heading, magnetometer axes rotated
+and scaled, hard and soft iron, noise):
+`server/core/src/test/java/dev/slimevr/tracker/magnetometer/`.
+
+```
+./gradlew :server:core:jvmTest --tests "dev.slimevr.tracker.magnetometer.*"
+```
+
+On real trackers:
+
+1. Calibrate as above; the log should report a fit error of a few percent and the local
+   inclination (about 50 to 70 degrees in Europe, see a geomagnetic calculator).
+2. Wear the trackers 20+ minutes without a yaw reset, then stand facing forward: feet and hip
+   should still point forward.
+3. Press a tracker's button (fusion restart): within a few seconds it points the right way again
+   without a reset.
+4. Put a phone next to a tracker for a minute while moving: the log reports a disturbance and
+   the heading must not follow it.
+5. Leave a tracker still until it sleeps, then wake it: no jump.
+
+## Official WiFi trackers
+
+Official SlimeVR-Tracker-ESP firmware (checked at its November 2026 `main`) sends no raw
+magnetometer samples, so this feature does nothing for it:
+
+- the raw magnetometer packet (9) was removed from the protocol long ago;
+- on ICM-45686 boards with a QMC6309 on the IMU's auxiliary bus, the magnetometer is detected
+  but its I2C writes use a read command and polling is a TODO, so it is never configured or read;
+- only BNO08x (and old MPU-9250) trackers use a magnetometer, fused on the tracker; the global
+  magnetometer switch turns that on and off as in upstream. Note that with this fork's default
+  the switch is on, so new installs also enable the on-tracker magnetometer of BNO08x trackers.
+
+Slime Motion Tracker's patched ESP firmware fixes that auxiliary bus, keeps the tracker's fusion
+6-axis and streams the raw counts in packet 210 (50 Hz moving, 10 Hz at rest). This fork reads that
+packet, so WiFi trackers flashed with it get the server-side fusion. Points to know before
+flashing official trackers with it:
+
+- It is built for one board in Slime Motion Tracker's own setup (Wemos D1 mini, ICM-45686 rotated
+  90 degrees, QMC6309): another board needs its own build configuration (board, IMU, rotation).
+- Its author allowed any use of the repository (to the fork owner, December 2026); it has no
+  license file, so ask them to add one before builds are passed around widely.
+- Packet 210 is a private extension. If upstream ever assigns 210 to something else, this fork
+  must follow upstream.
+- It also changes how linear acceleration is rotated for IMUs mounted at 90 or 270 degrees (it
+  fixes a mirroring in upstream's firmware). That was not checked against the server's
+  acceleration handling; it does not affect rotation or the magnetometer.
+
+### This fork's WiFi firmware
+
+The companion firmware fork (SlimeVR-Tracker-ESP, branch `raw-magnetometer`; locally
+`A:\magnet-slime\SlimeVR-Tracker-ESP`) brings Slime Motion Tracker's fixes onto current official
+firmware for any board:
+
+- **ICM-45686 with a magnetometer on its auxiliary bus** (QMC6309 and the other magnetometers the
+  official driver knows): the auxiliary bus writes are fixed and the raw samples are streamed in
+  packet 210 at 50 Hz moving, 10 Hz at rest. A sample equal to the previous one is not sent (some
+  magnetometers measure slower than they are read).
+- **BNO08x (experimental)**: the chip's own magnetometer fusion is switched off (Game Rotation
+  Vector) and its raw magnetometer report is streamed in packet 210. These trackers then report no
+  magnetometer of their own, so the server never switches them to on-chip fusion. With the
+  official server they have no magnetometer at all.
+- Raw streaming is a build option (`RAW_MAGNETOMETER_STREAM`, on by default); off gives the
+  official behaviour.
+- It also fixes a memory corruption in I2C reads longer than 127 bytes (worth offering upstream on
+  its own).
+- `scripts/flash-raw-mag.ps1` backs up the whole flash (read twice, compared), then writes only
+  the application, so WiFi settings and IMU calibration stay; it prints how to restore and has a
+  dry-run mode.
+- Every board configuration builds; **none of it has run on hardware yet**.
+- The SlimeVR GUI may offer to "update" such trackers to official firmware, which removes the raw
+  stream.
+
+## Tracker firmware
+
+The trackers this was developed with run SlimeVR-Tracker-nRF 0.6.9 with a patch that adds
+`CONFIG_SENSOR_MAG_RAW_STREAM`: the QMC6309 behind the ICM-45686's I2C master is read at the
+stream rate and sent raw in packet type 4, the fusion stays 6-axis and the device info reports the
+magnetometer as present but disabled. That patch lives in a separate firmware repository. Any
+firmware that follows the three rules in [What the tracker must send](#what-the-tracker-must-send)
+works.
