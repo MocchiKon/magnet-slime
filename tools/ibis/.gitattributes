@@ -1,0 +1,4 @@
+# Byte-exact: firmware images, checksums and patches (git am needs the original line endings)
+*.uf2 binary
+SHA256SUMS text eol=lf
+*.patch -text

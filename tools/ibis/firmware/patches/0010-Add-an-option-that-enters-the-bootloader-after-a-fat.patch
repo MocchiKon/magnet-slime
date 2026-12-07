@@ -1,0 +1,87 @@
+From 6b76ed6e6c7837eeedbb5937581b42d654e8b8a2 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 19:35:11 +0100
+Subject: [PATCH 10/13] Add an option that enters the bootloader after a fatal
+ error
+
+On the Chrysalis trackers the only button is read by the application and
+the reset pin is inside the case. A build that crashes every time it starts
+would restart forever and could not be replaced over USB without opening
+the case. With conf/crash_to_bootloader.conf the fatal error handler restarts
+into the UF2 bootloader instead, where a known good image can be copied.
+
+Off by default: a tracker in daily use should restart and keep tracking.
+---
+ Kconfig                       | 11 +++++++++++
+ conf/crash_to_bootloader.conf | 11 +++++++++++
+ src/system/power.c            | 19 +++++++++++++++++++
+ 3 files changed, 41 insertions(+)
+ create mode 100644 conf/crash_to_bootloader.conf
+
+diff --git a/Kconfig b/Kconfig
+index fbbbb64..4bd853f 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -323,4 +323,15 @@ config RADIO_TX_POWER
+         Radio output power level.
+         A lower value may reduce power consumption.
+ 
++config FATAL_ERROR_ENTER_DFU
++    bool "Enter the bootloader after a fatal error"
++    default n
++    depends on !RESET_ON_FATAL_ERROR
++    help
++        After a fatal error (fault, stack overflow, failed assertion) restart into the
++        UF2 bootloader instead of the application. For test builds: an application that
++        crashes while it starts would otherwise restart forever, and on boards whose
++        reset pin is not reachable there is then no way back to the bootloader.
++        Only for the Adafruit bootloader.
++
+ source "Kconfig.zephyr"
+diff --git a/conf/crash_to_bootloader.conf b/conf/crash_to_bootloader.conf
+new file mode 100644
+index 0000000..019dcdc
+--- /dev/null
++++ b/conf/crash_to_bootloader.conf
+@@ -0,0 +1,11 @@
++# Optional, for test builds: after a fatal error the tracker restarts into the UF2
++# bootloader (the USB drive appears) instead of restarting the application.
++#
++# On the Chrysalis trackers the case button is read by the application and the reset
++# pin is inside the case: an application that crashed every time it starts could not be
++# replaced without opening the case. With this file it ends up in the bootloader.
++# The cost: after any crash the tracker stays in the bootloader until it is flashed.
++#
++# Use: west build ... -- -DEXTRA_CONF_FILE=conf/crash_to_bootloader.conf
++CONFIG_RESET_ON_FATAL_ERROR=n
++CONFIG_FATAL_ERROR_ENTER_DFU=y
+diff --git a/src/system/power.c b/src/system/power.c
+index a432358..9ce0ecd 100644
+--- a/src/system/power.c
++++ b/src/system/power.c
+@@ -270,6 +270,25 @@ bool vin_read(void) // blocking
+ 	return plugged;
+ }
+ 
++#if CONFIG_FATAL_ERROR_ENTER_DFU && ADAFRUIT_BOOTLOADER
++#include <zephyr/fatal.h>
++
++extern void sys_arch_reboot(int type);
++
++// Replaces the handler that restarts the application (CONFIG_RESET_ON_FATAL_ERROR)
++void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
++{
++	ARG_UNUSED(esf);
++	ARG_UNUSED(reason);
++
++	LOG_PANIC();
++	NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET, as the dfu console command
++	sys_arch_reboot(0);
++
++	CODE_UNREACHABLE;
++}
++#endif
++
+ static void disable_DFU_thread(void)
+ {
+ #if ADAFRUIT_BOOTLOADER

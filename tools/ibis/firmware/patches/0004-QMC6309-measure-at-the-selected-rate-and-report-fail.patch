@@ -1,0 +1,113 @@
+From 5b37eccab16dd87219f33fb1f94a4977dbd287ab Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:02:22 +0100
+Subject: [PATCH 04/13] QMC6309: measure at the selected rate and report failed
+ access
+
+The driver selected continuous mode for every rate. In that mode the
+chip ignores the ODR field and measures without pause, at 3.5 mA
+according to the datasheet (against 0.1 mA at 10 Hz and 1 mA at 100 Hz
+in normal mode), which is as much as the rest of a tracker draws.
+Upstream changed this to normal mode in 7c4b248; do the same.
+
+Also stop pretending that failed bus access worked, which matters once
+the chip sits behind the IMU's I2C master and may not be there at all:
+
+- A failed mode write returned a meaningless OR of error codes and left
+  the cached state set, so the configuration was never written again.
+  Return -1 and forget the cached state.
+- A failed data read converted an uninitialised buffer into a sample.
+  Leave the caller's vector untouched instead, and log one error in 64.
+---
+ src/sensor/mag/QMC6309.c | 32 ++++++++++++++++++++++----------
+ 1 file changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/src/sensor/mag/QMC6309.c b/src/sensor/mag/QMC6309.c
+index 33d7c65..aa5ff38 100644
+--- a/src/sensor/mag/QMC6309.c
++++ b/src/sensor/mag/QMC6309.c
+@@ -64,6 +64,7 @@ static const float sensitivity = 1 / 4000.0f; // ~0.25 mgauss/LSB @ 8G range ->
+ static uint8_t last_state = 0xff;
+ static bool lastOvfl = false;
+ static int64_t oneshot_trigger_time = 0;
++static uint32_t read_errors = 0;
+ 
+ LOG_MODULE_REGISTER(QMC6309, LOG_LEVEL_INF);
+ 
+@@ -72,6 +73,7 @@ int qmc_init(float time, float *actual_time)
+ 	last_state = 0xff; // init state
+ 	lastOvfl = false;
+ 	oneshot_trigger_time = 0;
++	read_errors = 0;
+ 	int err = qmc_update_odr(time, actual_time);
+ 	return (err < 0 ? err : 0);
+ }
+@@ -97,7 +99,7 @@ int qmc_update_odr(float time, float *actual_time)
+ 	}
+ 	else
+ 	{
+-		MD = MD_CONTINUOUS;
++		MD = MD_NORMAL; // continuous mode ignores the ODR, measures without pause and draws 3.5mA (upstream 7c4b248)
+ 		ODR = 1 / time;
+ 	}
+ 
+@@ -135,17 +137,21 @@ int qmc_update_odr(float time, float *actual_time)
+ 	uint8_t STAT = ODR_MASK(MODR) | MD;
+ 	if (last_state == STAT)
+ 		return 1;
+-	last_state = STAT;
+ 
+ 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_CTRL_REG_2, ODR_MASK(MODR) | RNG_MASK(RNG_8G) | SET_RESET_ON);
+ 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_CTRL_REG_1, LPF_MASK(LPF_2) | OSR_MASK(OSR_8) | MD);
+ 	if (err)
++	{
+ 		LOG_ERR("Communication error");
++		last_state = 0xff; // not configured, write again on the next request
++		return -1;
++	}
++	last_state = STAT;
+ 
+ 	oneshot_trigger_time = 0;
+ 
+ 	*actual_time = time;
+-	return err;
++	return 0;
+ }
+ 
+ void qmc_mag_oneshot(void)
+@@ -160,14 +166,16 @@ void qmc_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = 0; // Always check DRDY
+-	int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 2; // 2ms timeout
+-	while ((status & STAT_DATA_RDY_MASK) == 0) // wait for data ready flag
+ 	{
+-		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_STAT_REG, &status);
+-		if(k_uptime_get() > timeout)
++		int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 2; // 2ms timeout
++		while ((status & STAT_DATA_RDY_MASK) == 0) // wait for data ready flag
+ 		{
+-			LOG_WRN("Data ready status timeout!");
+-			break;
++			err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_MAG, QMC6309_STAT_REG, &status);
++			if(k_uptime_get() > timeout)
++			{
++				LOG_WRN("Data ready status timeout!");
++				break;
++			}
+ 		}
+ 	}
+ 	oneshot_trigger_time = 0;
+@@ -187,7 +195,11 @@ void qmc_mag_read(float m[3])
+ 	uint8_t rawData[6];
+ 	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_MAG, QMC6309_OUTX_L_REG, rawData, 6);
+ 	if (err)
+-		LOG_ERR("Communication error");
++	{
++		if ((read_errors++ & 0x3F) == 0) // do not flood the log if the magnetometer stops answering
++			LOG_ERR("Communication error (%u)", (unsigned int)read_errors);
++		return; // m is left as it was, there is no sample
++	}
+ 	qmc_mag_process(rawData, m);
+ }
+ 

@@ -1,0 +1,59 @@
+From 5f8442e9476b86aad2f45cddb320b3757327eae0 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 21:23:22 +0100
+Subject: [PATCH 12/13] Report the I2C master setup before the magnetometer
+ scan
+
+magstat showed the last setup, which is the one sensor_init repeats after the IMU reset. The one that decides whether a magnetometer is found is the first, before the scan: keep its number of self-tests and first result as well.
+---
+ src/sensor/imu/ICM45686.c | 6 ++++++
+ src/sensor/imu/ICM45686.h | 6 ++++++
+ src/sensor/sensor.c       | 1 +
+ 3 files changed, 13 insertions(+)
+
+diff --git a/src/sensor/imu/ICM45686.c b/src/sensor/imu/ICM45686.c
+index 51480a1..c0ad30f 100644
+--- a/src/sensor/imu/ICM45686.c
++++ b/src/sensor/imu/ICM45686.c
+@@ -649,6 +649,12 @@ int icm45_ext_setup(void)
+ 				break;
+ 		}
+ 	}
++	if (ext_info.setups++ == 0)
++	{
++		ext_info.scan_attempts = ext_info.attempts;
++		ext_info.scan_first_selftest = ext_info.first_selftest;
++		ext_info.scan_first_status = ext_info.first_status;
++	}
+ 	if (err)
+ 	{
+ 		LOG_ERR("I2C master not available (%d, status 0x%02X)", err, ext_info.status);
+diff --git a/src/sensor/imu/ICM45686.h b/src/sensor/imu/ICM45686.h
+index 10c1703..61fbafe 100644
+--- a/src/sensor/imu/ICM45686.h
++++ b/src/sensor/imu/ICM45686.h
+@@ -192,6 +192,12 @@ struct icm45_ext_info {
+ 	uint8_t attempts; // self-tests the last setup needed (1: the first one passed)
+ 	int16_t first_selftest; // result of its first self-test
+ 	uint8_t first_status; // I2CM_STATUS bits of its first self-test
++	// The same for the first setup since the start, the one before the magnetometer scan
++	// (the last one is usually the one after the IMU reset in sensor_init)
++	uint8_t setups;
++	uint8_t scan_attempts;
++	int16_t scan_first_selftest;
++	uint8_t scan_first_status;
+ };
+ void icm45_ext_get_info(struct icm45_ext_info *info);
+ 
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index d1ce359..baa946d 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -708,6 +708,7 @@ void sensor_print_mag_status(void)
+ 		icm45_ext_get_info(&info);
+ 		printk("IMU I2C master: configuration %d, self-test %d, status 0x%02X, device status 0x%02X\n", info.variant, info.selftest, info.status, info.dev_status);
+ 		printk("IMU I2C master setup: %u self-tests, the first gave %d (status 0x%02X)\n", (unsigned int)info.attempts, info.first_selftest, info.first_status);
++		printk("IMU I2C master setup before the scan: %u self-tests, the first gave %d (status 0x%02X), %u setups since the start\n", (unsigned int)info.scan_attempts, info.scan_first_selftest, info.scan_first_status, (unsigned int)info.setups);
+ 		printk("IMU I2C master transactions: %u, failed: %u\n", (unsigned int)info.transactions, (unsigned int)info.failures);
+ 	}
+ #endif

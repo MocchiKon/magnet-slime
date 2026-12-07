@@ -1,0 +1,31 @@
+From b309bd04534d64bdc6b371af63b8db855834a1ee Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:05:21 +0100
+Subject: [PATCH 08/13] Pin the nRF Connect SDK revision
+
+The manifest named the branch v3.1-branch, which has moved since this
+firmware was built: a west update today fetches a different SDK than the
+one behind the 0.6.9 binaries of 2025-09-07, and two builds a month apart
+are not the same build.
+
+Pin the commit the branch pointed to at that time. sdk-nrf names every
+other repository by commit or release tag, so this fixes the whole SDK.
+The tags v3.1.0 (6c6e5b32) and v3.1.1 (e2a97fe2) lie just before and
+after it.
+---
+ west.yml | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/west.yml b/west.yml
+index a21baa8..ea448a5 100644
+--- a/west.yml
++++ b/west.yml
+@@ -6,5 +6,6 @@ manifest:
+     - name: sdk-nrf
+       path: nrf
+       url: https://github.com/nrfconnect/sdk-nrf.git
+-      revision: v3.1-branch
++      # v3.1-branch as it was on 2025-09-04 (between v3.1.0 and v3.1.1), the state a build of 2025-09-07 fetched
++      revision: 92018e341bd0b8533b5a7575a9304fd4250cacf4
+       import: true
+\ No newline at end of file

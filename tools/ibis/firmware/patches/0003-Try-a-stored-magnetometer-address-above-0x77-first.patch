@@ -1,0 +1,27 @@
+From e6d249a6ac573be97fe878da4509a990071bb150 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:02:14 +0100
+Subject: [PATCH 03/13] Try a stored magnetometer address above 0x77 first
+
+The scan through the IMU's I2C master tries a remembered address before
+all others only if it lies in 8..119. The QMC6309 answers at 0x7C, so on
+every boot, including every wake from the IMU wake up state, the whole
+address table was probed before it. Each probe is a transaction through
+the IMU. Accept addresses up to 0x7E as remembered addresses.
+---
+ src/sensor/scan_ext.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/sensor/scan_ext.c b/src/sensor/scan_ext.c
+index ed4f109..c6e4642 100644
+--- a/src/sensor/scan_ext.c
++++ b/src/sensor/scan_ext.c
+@@ -26,7 +26,7 @@
+ #include "interface.h"
+ 
+ #define SCAN_ADDR_START 8
+-#define SCAN_ADDR_STOP 119
++#define SCAN_ADDR_STOP 126 // a stored address up to 0x7E is tried first (QMC6309 is at 0x7C, above the usual 0x77)
+ 
+ LOG_MODULE_REGISTER(sensor_scan_ext, LOG_LEVEL_DBG);
+ 

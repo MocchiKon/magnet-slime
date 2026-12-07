@@ -1,0 +1,116 @@
+From 56ef68349c4c6ff91d8a6b7eabeda0deb8c9d41c Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 20:45:35 +0100
+Subject: [PATCH 11/13] Retry the I2C master self-test after a start
+
+One tracker did not find its magnetometer at the first start after flashing:
+both self-tests timed out with the I2C master busy. After a restart of the
+same firmware it found it at once. The sensors are powered up with the
+tracker, so the I2C master or the magnetometer was probably not ready yet.
+
+The setup now repeats the self-test up to six times per configuration, with
+10 ms more between each (150 ms in all) and the pins released and taken
+again in between. magstat shows how many self-tests the last setup needed
+and what the first one returned, so the cause can be seen on the next unit
+that shows it.
+---
+ src/sensor/imu/ICM45686.c | 38 +++++++++++++++++++++++++++++++++++---
+ src/sensor/imu/ICM45686.h |  3 +++
+ src/sensor/sensor.c       |  1 +
+ 3 files changed, 39 insertions(+), 3 deletions(-)
+
+diff --git a/src/sensor/imu/ICM45686.c b/src/sensor/imu/ICM45686.c
+index 5cb7278..51480a1 100644
+--- a/src/sensor/imu/ICM45686.c
++++ b/src/sensor/imu/ICM45686.c
+@@ -29,6 +29,7 @@ static float fifo_multiplier = 0;
+ // I2C master (AUX1), see icm45_ext_setup
+ #define I2CM_TIMEOUT_MS 5 // a 15 byte read takes under 1ms at 400kHz
+ #define I2CM_PROBE_ADDR 0x7C // QMC6309, the magnetometer wired to AUX1 on the known boards
++#define I2CM_SETUP_ATTEMPTS 6 // self-tests per configuration, 10ms more between each: 150ms in all
+ #define IREG_GAP_US 4 // minimum time between two indirect register accesses
+ 
+ static bool i2cm_profile_valid = false; // DEV_PROFILE registers hold i2cm_addr and i2cm_reg
+@@ -594,7 +595,30 @@ int icm45_ext_setup(void)
+ 	sensor_interface_ext_configure(&sensor_ext_icm45686);
+ 	ext_info.variant = 0;
+ 
+-	err = icm45_i2cm_selftest();
++	// The sensors are switched on with the tracker, so right after a start the I2C master or the device behind it
++	// may not be ready: one tracker found its magnetometer only after a restart (the first self-test timed out busy)
++	ext_info.attempts = 0;
++	for (int i = 0; i < I2CM_SETUP_ATTEMPTS; i++)
++	{
++		if (i > 0)
++		{
++			k_msleep(10 * i);
++			// start over: release the pins and take them again
++			ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x00);
++			k_busy_wait(100);
++			ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17);
++			i2cm_profile_valid = false;
++		}
++		err = icm45_i2cm_selftest();
++		ext_info.attempts++;
++		if (i == 0)
++		{
++			ext_info.first_selftest = ext_info.selftest;
++			ext_info.first_status = ext_info.status;
++		}
++		if (!err)
++			break;
++	}
+ 	if (err)
+ 	{
+ 		// The pad override alone is what upstream and the ESP firmware use (there the gyroscope is already running)
+@@ -615,14 +639,22 @@ int icm45_ext_setup(void)
+ 		if (err)
+ 			LOG_ERR("Communication error");
+ 		ext_info.variant = 1;
+-		err = icm45_i2cm_selftest();
++		for (int i = 0; i < I2CM_SETUP_ATTEMPTS; i++)
++		{
++			if (i > 0)
++				k_msleep(10 * i);
++			err = icm45_i2cm_selftest();
++			ext_info.attempts++;
++			if (!err)
++				break;
++		}
+ 	}
+ 	if (err)
+ 	{
+ 		LOG_ERR("I2C master not available (%d, status 0x%02X)", err, ext_info.status);
+ 		return -1;
+ 	}
+-	LOG_INF("I2C master ready (configuration %d, device at 0x%02X: %s)", ext_info.variant, I2CM_PROBE_ADDR, ext_info.selftest == 0 ? "answered" : "no answer");
++	LOG_INF("I2C master ready (configuration %d, attempt %d, device at 0x%02X: %s)", ext_info.variant, ext_info.attempts, I2CM_PROBE_ADDR, ext_info.selftest == 0 ? "answered" : "no answer");
+ 	return 0;
+ }
+ 
+diff --git a/src/sensor/imu/ICM45686.h b/src/sensor/imu/ICM45686.h
+index 7f11be2..10c1703 100644
+--- a/src/sensor/imu/ICM45686.h
++++ b/src/sensor/imu/ICM45686.h
+@@ -189,6 +189,9 @@ struct icm45_ext_info {
+ 	uint8_t dev_status; // I2CM_EXT_DEV_STATUS after the last transaction
+ 	uint32_t transactions;
+ 	uint32_t failures;
++	uint8_t attempts; // self-tests the last setup needed (1: the first one passed)
++	int16_t first_selftest; // result of its first self-test
++	uint8_t first_status; // I2CM_STATUS bits of its first self-test
+ };
+ void icm45_ext_get_info(struct icm45_ext_info *info);
+ 
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 6d6eec1..d1ce359 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -707,6 +707,7 @@ void sensor_print_mag_status(void)
+ 		struct icm45_ext_info info;
+ 		icm45_ext_get_info(&info);
+ 		printk("IMU I2C master: configuration %d, self-test %d, status 0x%02X, device status 0x%02X\n", info.variant, info.selftest, info.status, info.dev_status);
++		printk("IMU I2C master setup: %u self-tests, the first gave %d (status 0x%02X)\n", (unsigned int)info.attempts, info.first_selftest, info.first_status);
+ 		printk("IMU I2C master transactions: %u, failed: %u\n", (unsigned int)info.transactions, (unsigned int)info.failures);
+ 	}
+ #endif

@@ -1,0 +1,44 @@
+From add3ed9ca45e9a8cb1de246618f55f2f45432cb5 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 21:28:08 +0100
+Subject: [PATCH 13/13] Wait for the magnetometer to answer after a cold start
+
+Measured on a tracker with the setup diagnostics: after a cold start the
+first self-test either times out busy or gets no acknowledge, and the next
+one, 10 ms later, passes. A missing acknowledge counted as a passed self-test
+(the I2C master runs), so the scan started at once and found the
+magnetometer only if it had become ready in the meantime.
+
+The self-test is now repeated until the device answers, for up to 150 ms.
+A tracker without a magnetometer spends that time once per start and then
+reports no answer, as before.
+---
+ src/sensor/imu/ICM45686.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/sensor/imu/ICM45686.c b/src/sensor/imu/ICM45686.c
+index c0ad30f..239ea05 100644
+--- a/src/sensor/imu/ICM45686.c
++++ b/src/sensor/imu/ICM45686.c
+@@ -595,8 +595,10 @@ int icm45_ext_setup(void)
+ 	sensor_interface_ext_configure(&sensor_ext_icm45686);
+ 	ext_info.variant = 0;
+ 
+-	// The sensors are switched on with the tracker, so right after a start the I2C master or the device behind it
+-	// may not be ready: one tracker found its magnetometer only after a restart (the first self-test timed out busy)
++	// The sensors are switched on with the tracker, so right after a cold start (after flashing, or power on) the
++	// magnetometer may not be ready: measured on one tracker, the first self-test then timed out busy or was not
++	// acknowledged, and the one 10ms later passed. Without the repeats that start had no magnetometer.
++	// So repeat until the device answers; a tracker without one spends the 150ms and reports "no answer".
+ 	ext_info.attempts = 0;
+ 	for (int i = 0; i < I2CM_SETUP_ATTEMPTS; i++)
+ 	{
+@@ -616,7 +618,7 @@ int icm45_ext_setup(void)
+ 			ext_info.first_selftest = ext_info.selftest;
+ 			ext_info.first_status = ext_info.status;
+ 		}
+-		if (!err)
++		if (ext_info.selftest == 0) // the device answered
+ 			break;
+ 	}
+ 	if (err)

@@ -1,0 +1,74 @@
+From 4d1ef5e1e18e0504387fdb4a2fc4a3f7efcae5d3 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:04:26 +0100
+Subject: [PATCH 06/13] Report the magnetometer behind the IMU on the console
+
+info printed the magnetometer section only for boards with a
+magnetometer on the MCU's own bus, so a Chrysalis tracker showed nothing
+about it either way. The first flash of this build is meant to find out
+whether a QMC6309 is fitted, and info is a command that changes nothing
+on the device.
+
+Print the section for boards with an SPI IMU too, followed by the state
+of the IMU's I2C master (which configuration worked, the result of its
+self-test, the last status, failure count) and of the raw stream (rate,
+reads, failures, packets, last sample). magstat prints the same without
+the rest of info.
+---
+ src/console.c | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/src/console.c b/src/console.c
+index a1379f8..26b930f 100644
+--- a/src/console.c
++++ b/src/console.c
+@@ -48,6 +48,9 @@ static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+ #if DT_NODE_HAS_STATUS(DT_NODELABEL(mag), okay)
+ #define SENSOR_MAG_EXISTS true
+ #endif
++#if DT_NODE_HAS_STATUS(DT_NODELABEL(imu_spi), okay) // a magnetometer may be connected to an SPI IMU instead of the MCU
++#define SENSOR_MAG_EXT_EXISTS true
++#endif
+ 
+ static const char *meows[] = {
+ 	"Mew",
+@@ -156,11 +159,12 @@ static void print_sensor(void)
+ 		printk("Interface: %s\n", (retained->imu_reg & 0x80) ? "SPI" : "I2C");
+ 	printk("Address: 0x%02X%02X\n", retained->imu_addr, retained->imu_reg);
+ 
+-#if SENSOR_MAG_EXISTS
++#if SENSOR_MAG_EXISTS || SENSOR_MAG_EXT_EXISTS
+ 	printk("\nMagnetometer: %s\n", (retained->mag_addr & 0x7F) != 0x7F ? sensor_get_sensor_mag_name() : "Not searching");
+ 	if (retained->mag_reg != 0xFF)
+ 		printk("Interface: %s%s\n", (retained->mag_reg & 0x80) ? "SPI" : "I2C", (retained->mag_addr & 0x80) ? ", external" : "");
+ 	printk("Address: 0x%02X%02X\n", retained->mag_addr, retained->mag_reg);
++	sensor_print_mag_status();
+ #endif
+ 
+ #if CONFIG_SENSOR_USE_6_SIDE_CALIBRATION
+@@ -394,6 +398,12 @@ static void console_thread(void)
+ 	uint8_t command_mag[] = "mag";
+ #endif
+ 
++#if SENSOR_MAG_EXISTS || SENSOR_MAG_EXT_EXISTS
++	printk("magstat                      Get magnetometer status\n");
++
++	uint8_t command_magstat[] = "magstat";
++#endif
++
+ 	printk("set <address>                Manually set receiver\n");
+ 	printk("pair                         Enter pairing mode\n");
+ 	printk("clear                        Clear pairing data\n");
+@@ -481,6 +491,12 @@ static void console_thread(void)
+ 		{
+ 			sensor_calibration_clear_mag(NULL, true);
+ 		}
++#endif
++#if SENSOR_MAG_EXISTS || SENSOR_MAG_EXT_EXISTS
++		else if (memcmp(line, command_magstat, sizeof(command_magstat)) == 0)
++		{
++			sensor_print_mag_status();
++		}
+ #endif
+ 		else if (memcmp(line, command_set, sizeof(command_set)) == 0) 
+ 		{

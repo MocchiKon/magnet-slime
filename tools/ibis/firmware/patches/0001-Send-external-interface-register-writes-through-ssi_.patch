@@ -1,0 +1,47 @@
+From 31ffc0d2a0d31ca2d1bfef0a8a8b67c0d23fc6f9 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 17:56:25 +0100
+Subject: [PATCH 01/13] Send external-interface register writes through
+ ssi_write
+
+A magnetometer behind the IMU's I2C master is registered as
+SENSOR_INTERFACE_SPEC_EXT. ssi_write() had no case for it, so every
+register write of such a magnetometer (mode, ODR, soft reset) returned -1
+and the device could never be configured. The ext_write call sat in
+ssi_read() instead, where it would have written the read buffer to the
+device.
+
+Move the call to ssi_write(), as upstream did later (b3b18d9), and make
+ssi_read() refuse the external interface: a read through an I2C master
+needs a register address and goes through ssi_write_read().
+---
+ src/sensor/interface.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/src/sensor/interface.c b/src/sensor/interface.c
+index 59274df..254fad1 100644
+--- a/src/sensor/interface.c
++++ b/src/sensor/interface.c
+@@ -143,6 +143,10 @@ int ssi_write(enum sensor_interface_dev dev, const uint8_t *buf, uint32_t num_by
+ #endif
+ 	case SENSOR_INTERFACE_SPEC_I2C:
+ 		return i2c_write_dt(sensor_interface_dev_i2c[dev], buf, num_bytes);
++	case SENSOR_INTERFACE_SPEC_EXT: // register writes to a device behind the IMU (buf is register address followed by data)
++		if (ext_ssi != NULL)
++			return ext_ssi->ext_write(ext_addr, buf, num_bytes);
++		return -1;
+ 	default:
+ 		return -1;
+ 	}
+@@ -179,9 +183,8 @@ int ssi_read(enum sensor_interface_dev dev, uint8_t *buf, uint32_t num_bytes)
+ #endif
+ 	case SENSOR_INTERFACE_SPEC_I2C:
+ 		return i2c_read_dt(sensor_interface_dev_i2c[dev], buf, num_bytes);
+-	case SENSOR_INTERFACE_SPEC_EXT:
+-		if (ext_ssi != NULL)
+-			return ext_ssi->ext_write(ext_addr, buf, num_bytes);
++	case SENSOR_INTERFACE_SPEC_EXT: // a read needs a register address, use ssi_write_read
++		return -1;
+ 	default:
+ 		return -1;
+ 	}

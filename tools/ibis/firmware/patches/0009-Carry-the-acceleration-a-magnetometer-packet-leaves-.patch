@@ -1,0 +1,58 @@
+From 8c55942fd4bb595ca793399718283e05f7f2b2aa Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:39:04 +0100
+Subject: [PATCH 09/13] Carry the acceleration a magnetometer packet leaves out
+
+A packet 4 holds the orientation and the magnetometer sample but no
+acceleration, so with the raw stream a third of the iterations' accelerations
+never reached the host. The next packet that has room for one now carries the
+mean of its own iteration and the skipped one, if it follows directly. The
+host then gets every accelerometer sample, a few milliseconds later, instead
+of holding an older value across the gap.
+---
+ src/sensor/sensor.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 56cc334..6d6eec1 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -117,6 +117,8 @@ static uint32_t mag_stream_reads;
+ static uint32_t mag_stream_errors;
+ static uint32_t mag_stream_packets;
+ static float mag_stream_last[3];
++static float mag_stream_skipped_a[3]; // linear acceleration of the iteration whose packet carried the magnetometer instead
++static int64_t mag_stream_skipped_time; // 0 if none is waiting
+ #else
+ #define MAG_RAW_STREAM false
+ #endif
+@@ -1106,6 +1108,20 @@ void sensor_loop(void)
+ 				float q_offset[4];
+ 				q_multiply(q, q3, q_offset); // quaternion in device orientation, connection will change format from wxyz to xyzw
+ 				v_rotate(lin_a, q3, lin_a); // linear acceleration in local device frame, no other transformation will be done
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++				// A packet 4 has no room for the acceleration. So that the host does not lose that iteration's, the next
++				// packet with an acceleration carries the mean of both iterations (only if it follows directly)
++				float lin_a_iteration[3];
++				memcpy(lin_a_iteration, lin_a, sizeof(lin_a));
++				bool send_mag = mag_fresh && !(send_info && !send_precise_quat);
++				if (!send_mag)
++				{
++					if (mag_stream_skipped_time && k_uptime_get() - mag_stream_skipped_time < 2 * CONFIG_SENSOR_MAG_STREAM_INTERVAL)
++						for (int i = 0; i < 3; i++)
++							lin_a[i] = (lin_a[i] + mag_stream_skipped_a[i]) * 0.5f;
++					mag_stream_skipped_time = 0;
++				}
++#endif
+ 				connection_update_sensor_data(q_offset, lin_a);
+ 				if (send_info && !send_precise_quat) // prioritize quat precision
+ 				{
+@@ -1118,6 +1134,8 @@ void sensor_loop(void)
+ 					connection_write_packet_4();
+ 					last_mag_time = k_uptime_get();
+ 					mag_stream_packets++;
++					memcpy(mag_stream_skipped_a, lin_a_iteration, sizeof(mag_stream_skipped_a));
++					mag_stream_skipped_time = last_mag_time;
+ 				}
+ #else
+ 				else if (mag_available && mag_enabled && k_uptime_get() - last_mag_time > 200) // try to send mag data every 200ms

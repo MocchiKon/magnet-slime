@@ -1,0 +1,416 @@
+From b7b5f1252fa30ec08111d31a47b5077d00484d72 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:04:26 +0100
+Subject: [PATCH 05/13] Add a raw magnetometer stream that leaves the fusion
+ 6-axis
+
+A host that does its own magnetometer calibration and heading correction
+needs the samples as the chip measured them, often, and paired with the
+orientation of the same moment. The existing magnetometer path does the
+opposite: it calibrates on the tracker, feeds the fusion once calibrated
+(so the transmitted orientation changes), and sends a sample only every
+200 ms.
+
+CONFIG_SENSOR_MAG_RAW_STREAM, off by default and enabled for the
+Chrysalis board:
+
+- The sample is sent in packet 4 next to the orientation of the same
+  loop iteration, in chip axes and gauss, uncalibrated. Packet 4 is part
+  of the 0.6.9 protocol, so the receiver firmware and the host parsers
+  stay as they are. Its resolution of 1/1024 gauss is finer than the
+  QMC6309 noise (2.5 to 7 mG).
+- The tracker's magnetometer calibration is never requested and
+  update_mag is never called, so the orientation is the one a tracker
+  without a magnetometer sends. The device info packet reports the
+  magnetometer as present but not in use (1), because the server skips
+  its own yaw correction for trackers that report it in use.
+- Still at most one packet per loop iteration, because esb_write flushes
+  what is queued: while moving a packet 4 replaces a packet 1 once per
+  interval (18 ms, about 55 a second, no extra radio traffic). At rest a
+  packet 4 with the current orientation goes out when nothing else is
+  due (100 ms setting, 132 ms in practice). It does not touch last_q, so
+  rest detection, the low power loop and the wake up state behave as
+  before, and nothing is sent while the tracker sleeps.
+- The magnetometer is read only when a packet is due, without the status
+  read, and runs at the lowest rate that covers the stream (100 Hz
+  moving, 10 Hz at rest). A read through the IMU's I2C master takes
+  about 2 ms.
+- A magnetometer that cannot be configured or stops answering does not
+  stop the tracker: the stream is skipped and reads are retried once a
+  second.
+
+sensor_init re-enables the IMU's I2C master after the IMU reset; without
+that a magnetometer found by the scan could not be configured.
+
+The sensor thread stack grows from 1 to 2 kB for the deeper call chain
+of a read through the IMU.
+---
+ Kconfig                                       |  44 +++++
+ .../promicro_uf2_chrysalis_defconfig          |   3 +
+ src/build_defines.h                           |   4 +-
+ src/sensor/mag/QMC6309.c                      |   6 +
+ src/sensor/sensor.c                           | 154 +++++++++++++++++-
+ src/sensor/sensor.h                           |   1 +
+ 6 files changed, 204 insertions(+), 8 deletions(-)
+
+diff --git a/Kconfig b/Kconfig
+index c619b50..fbbbb64 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -238,6 +238,50 @@ config SENSOR_USE_MAG
+     help
+         Use magnetometer if it is present.
+ 
++config SENSOR_MAG_RAW_STREAM
++    bool "Stream raw magnetometer samples to the host"
++    depends on SENSOR_USE_MAG
++    help
++        Send the magnetometer samples as read from the chip (chip axes, gauss,
++        no calibration) in packet 4 at the intervals below and do nothing else
++        with them: the magnetometer calibration on the tracker is not run and
++        the fusion never receives a magnetometer sample, so the orientation is
++        the same 6-axis orientation as without a magnetometer.
++        For hosts that do their own magnetometer calibration and heading
++        correction. The device info packet reports the magnetometer as present
++        but not in use.
++
++config SENSOR_MAG_STREAM_INTERVAL
++    int "Raw magnetometer interval while moving (ms)"
++    default 18
++    range 6 1000
++    depends on SENSOR_MAG_RAW_STREAM
++    help
++        A packet with a magnetometer sample takes the place of an orientation
++        packet at most once per interval. The sensor loop runs every 6 ms while
++        moving, so 18 gives about 55 packets per second.
++        The magnetometer output data rate is the next rate at or above this
++        (18 ms: 100 Hz, 20 ms: 50 Hz) and is most of its supply current
++        (QMC6309: about 1 mA at 100 Hz, 0.5 mA at 50 Hz).
++
++config SENSOR_MAG_STREAM_INTERVAL_REST
++    int "Raw magnetometer interval at rest (ms)"
++    default 100
++    range 33 1000
++    depends on SENSOR_MAG_RAW_STREAM
++    help
++        Interval while the tracker is awake and not moving. The sensor loop
++        runs every 33 ms then and device info packets go first, so 100 gives
++        a packet every 132 ms and 60 gives one every 66 ms.
++        Nothing is sent while the tracker is in the IMU wake up state.
++
++config SENSOR_MAG_STREAM_REST_DELAY
++    int "Raw magnetometer rest delay (ms)"
++    default 2000
++    depends on SENSOR_MAG_RAW_STREAM
++    help
++        Time without motion before the rest interval is used.
++
+ config USE_SENSOR_CLOCK
+     bool "Use external IMU clock"
+     default y
+diff --git a/boards/nordic/promicro_uf2/promicro_uf2_chrysalis_defconfig b/boards/nordic/promicro_uf2/promicro_uf2_chrysalis_defconfig
+index 47b5519..badc557 100644
+--- a/boards/nordic/promicro_uf2/promicro_uf2_chrysalis_defconfig
++++ b/boards/nordic/promicro_uf2/promicro_uf2_chrysalis_defconfig
+@@ -12,6 +12,9 @@ CONFIG_BATTERY_USE_REG_LDO_MAPPING=y
+ 
+ CONFIG_LED_RGB_COLOR=y
+ 
++# The QMC6309 is wired to the IMU only. Stream its raw samples, the fusion stays 6-axis
++CONFIG_SENSOR_MAG_RAW_STREAM=y
++
+ #generate for adafruit uf2 bootloader flashing
+ CONFIG_BUILD_OUTPUT_UF2=y
+ CONFIG_FLASH_LOAD_OFFSET=0x1000
+diff --git a/src/build_defines.h b/src/build_defines.h
+index 1b73909..babb836 100644
+--- a/src/build_defines.h
++++ b/src/build_defines.h
+@@ -207,9 +207,9 @@ static uint8_t get_server_constant_imu_id(int id)
+ }
+ 
+ // does not exist in server enums yet
+-#if CONFIG_SENSOR_USE_MAG
++#if CONFIG_SENSOR_USE_MAG && !CONFIG_SENSOR_MAG_RAW_STREAM
+ #define SVR_MAG_STATUS SVR_MAG_STATUS_ENABLED
+-#else
++#else // not used for the orientation: off, or only streamed raw to the host
+ #define SVR_MAG_STATUS SVR_MAG_STATUS_DISABLED
+ #endif
+ static uint8_t get_server_constant_mag_id(int id)
+diff --git a/src/sensor/mag/QMC6309.c b/src/sensor/mag/QMC6309.c
+index aa5ff38..4a3f31f 100644
+--- a/src/sensor/mag/QMC6309.c
++++ b/src/sensor/mag/QMC6309.c
+@@ -166,6 +166,12 @@ void qmc_mag_read(float m[3])
+ {
+ 	int err = 0;
+ 	uint8_t status = 0; // Always check DRDY
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++	// In normal mode the output registers hold the last sample until the next one replaces it,
++	// so the raw stream reads them without asking for the status first: behind the IMU's I2C master
++	// the status read costs as much time as the data read
++	if (oneshot_trigger_time)
++#endif
+ 	{
+ 		int64_t timeout = (oneshot_trigger_time ? oneshot_trigger_time : k_uptime_get()) + 2; // 2ms timeout
+ 		while ((status & STAT_DATA_RDY_MASK) == 0) // wait for data ready flag
+diff --git a/src/sensor/sensor.c b/src/sensor/sensor.c
+index 76eea7a..56cc334 100644
+--- a/src/sensor/sensor.c
++++ b/src/sensor/sensor.c
+@@ -106,6 +106,21 @@ static bool mag_enabled = true; // TODO: toggle from server
+ static bool mag_enabled = false;
+ #endif
+ 
++// Raw magnetometer stream: samples go to the host as read, the tracker does not calibrate or fuse them
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++#define MAG_RAW_STREAM true
++static bool mag_stream_ok; // magnetometer was configured
++static bool mag_stream_rest; // magnetometer runs at the rest rate
++static int64_t mag_stream_hold_time; // no read before this time
++static uint8_t mag_stream_error_streak;
++static uint32_t mag_stream_reads;
++static uint32_t mag_stream_errors;
++static uint32_t mag_stream_packets;
++static float mag_stream_last[3];
++#else
++#define MAG_RAW_STREAM false
++#endif
++
+ #if CONFIG_SENSOR_USE_XIOFUSION
+ static const sensor_fusion_t *sensor_fusion = &sensor_fusion_fusion; // TODO: change from server
+ int fusion_id = FUSION_FUSION;
+@@ -134,7 +149,7 @@ static int sensor_scan(void);
+ static int sensor_init(void);
+ static void sensor_loop(void);
+ static struct k_thread sensor_thread_id;
+-static K_THREAD_STACK_DEFINE(sensor_thread_id_stack, 1024);
++static K_THREAD_STACK_DEFINE(sensor_thread_id_stack, 2048); // was 1024, a magnetometer behind the IMU adds several call levels
+ 
+ K_THREAD_DEFINE(sensor_init_thread_id, 256, sensor_request_scan, true, NULL, NULL, 7, 0, 0);
+ 
+@@ -549,13 +564,34 @@ int sensor_init(void)
+ 	{
+ 		// TODO: need to flag passthrough enabled
+ //			sensor_imu->ext_passthrough(true); // reenable passthrough
+-		err = sensor_mag->init(mag_initial_time, &mag_actual_time); // configure with ~200Hz ODR
++#if SENSOR_MAG_EXT_EXISTS
++		if ((sensor_imu_dev_reg & 0x80) && (sensor_mag_dev.addr & 0x80)) // magnetometer behind the I2C master of an SPI IMU
++			sensor_imu->ext_setup(); // the IMU was reset above and forgot it, a failure shows in the magnetometer init below
++#endif
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++		float mag_request_time = CONFIG_SENSOR_MAG_STREAM_INTERVAL / 1000.0f; // magnetometer at the rate of the stream
++		mag_stream_rest = false;
++		mag_stream_hold_time = 0;
++		mag_stream_error_streak = 0;
++#else
++		float mag_request_time = mag_initial_time; // configure with ~200Hz ODR
++#endif
++		mag_actual_time = mag_request_time; // for the log below if the magnetometer does not answer
++		err = sensor_mag->init(mag_request_time, &mag_actual_time);
+ #if SENSOR_MAG_SPI_EXISTS
+ 		LOG_INF("Requested SPI frequency: %.2fMHz", (double)sensor_mag_spi_dev.config.frequency / 1000000.0);
+ #endif
+ 		LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)mag_actual_time);
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++		mag_stream_ok = err >= 0; // the stream is an extra, keep tracking without it
++		if (err < 0)
++			LOG_ERR("Magnetometer not configured, no raw stream");
++		else
++			LOG_INF("Raw magnetometer stream every %dms, %dms at rest", CONFIG_SENSOR_MAG_STREAM_INTERVAL, CONFIG_SENSOR_MAG_STREAM_INTERVAL_REST);
++#else
+ 		if (err < 0)
+ 			return err;
++#endif
+ // 0-1ms to setup mmc
+ 	}
+ 	LOG_INF("Initialized sensors");
+@@ -612,6 +648,79 @@ static bool send_info = false;
+ 
+ static int packet_errors = 0;
+ 
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++// Read one raw sample if the next magnetometer packet is due, and keep the magnetometer at the rate of the stream
++// Must be called with the sensor interface resumed, returns true if m holds a new sample
++static bool sensor_mag_stream_read(float m[3])
++{
++	int64_t now = k_uptime_get();
++	if (now < mag_stream_hold_time)
++		return false;
++
++	bool rest = sensor_mode != SENSOR_SENSOR_MODE_LOW_NOISE && now - last_data_time > CONFIG_SENSOR_MAG_STREAM_REST_DELAY;
++	int interval = rest ? CONFIG_SENSOR_MAG_STREAM_INTERVAL_REST : CONFIG_SENSOR_MAG_STREAM_INTERVAL;
++	if (rest != mag_stream_rest)
++	{
++		if (sensor_mag->update_odr(interval / 1000.0f, &mag_actual_time) < 0)
++		{
++			mag_stream_errors++;
++			mag_stream_hold_time = now + 1000; // try again later
++			return false;
++		}
++		mag_stream_rest = rest;
++		if (!rest) // the output still holds a sample of the rest rate, wait for the first one of the new rate
++		{
++			mag_stream_hold_time = now + (int64_t)(mag_actual_time * 1000) + 2;
++			return false;
++		}
++	}
++
++	if (now - last_mag_time < interval)
++		return false;
++
++	m[0] = NAN; // the driver leaves the vector as it is if the read fails
++	sensor_mag->mag_read(m);
++	mag_stream_reads++;
++	if (isnan(m[0]))
++	{
++		mag_stream_errors++;
++		if (++mag_stream_error_streak >= 10) // a read that fails costs up to 5ms, do not attempt it in every iteration
++		{
++			mag_stream_error_streak = 0;
++			mag_stream_hold_time = now + 1000;
++		}
++		return false;
++	}
++	mag_stream_error_streak = 0;
++	memcpy(mag_stream_last, m, sizeof(mag_stream_last));
++	return true;
++}
++#endif
++
++void sensor_print_mag_status(void)
++{
++#if SENSOR_MAG_EXT_EXISTS
++	if (sensor_imu == &sensor_imu_icm45686)
++	{
++		struct icm45_ext_info info;
++		icm45_ext_get_info(&info);
++		printk("IMU I2C master: configuration %d, self-test %d, status 0x%02X, device status 0x%02X\n", info.variant, info.selftest, info.status, info.dev_status);
++		printk("IMU I2C master transactions: %u, failed: %u\n", (unsigned int)info.transactions, (unsigned int)info.failures);
++	}
++#endif
++	printk("Magnetometer detected: %s\n", mag_available ? sensor_get_sensor_mag_name() : "None");
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++	if (mag_available && mag_enabled)
++	{
++		printk("Raw stream: %s, %s rate (%.0fHz)\n", mag_stream_ok ? "running" : "not configured", mag_stream_rest ? "rest" : "motion", mag_actual_time > 0 ? 1.0 / (double)mag_actual_time : 0.0);
++		printk("Raw stream reads: %u, failed: %u, packets: %u\n", (unsigned int)mag_stream_reads, (unsigned int)mag_stream_errors, (unsigned int)mag_stream_packets);
++		printk("Last raw sample (gauss): %.4f %.4f %.4f\n", (double)mag_stream_last[0], (double)mag_stream_last[1], (double)mag_stream_last[2]);
++	}
++#else
++	printk("Raw stream: not built\n");
++#endif
++}
++
+ #define ACQUISITION_START_MS 1000
+ #define STATUS_INTERVAL_MS 5000
+ 
+@@ -701,8 +810,14 @@ void sensor_loop(void)
+ 
+ 			// Read magnetometer
+ 			float raw_m[3];
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++			bool mag_fresh = false; // a raw sample waits for a packet in this iteration
++			if (mag_available && mag_enabled && mag_stream_ok)
++				mag_fresh = sensor_mag_stream_read(raw_m); // only when a magnetometer packet is due
++#else
+ 			if (mag_available && mag_enabled)
+ 				sensor_mag->mag_read(raw_m); // reading mag last, and it will be processed last
++#endif
+ 
+ 			if (reconfig) // TODO: get rid of reconfig?
+ 			{
+@@ -754,7 +869,7 @@ void sensor_loop(void)
+ 					// Process fusion
+ 					sensor_fusion->update_gyro(g, gyro_actual_time);
+ 
+-					if (mag_available && mag_enabled)
++					if (mag_available && mag_enabled && !MAG_RAW_STREAM)
+ 					{
+ 						// Get fusion's corrected gyro data (or get gyro bias from fusion) and use it here
+ 						float g_off[3] = {};
+@@ -800,7 +915,12 @@ void sensor_loop(void)
+ 				total_processed_packets += processed_packets;
+ #endif
+ 
+-			if (mag_available && mag_enabled)
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++			// Chip axes, gauss, no calibration, and nothing for the fusion: the host does all of it
++			if (mag_fresh)
++				connection_update_sensor_mag(raw_m);
++#endif
++			if (mag_available && mag_enabled && !MAG_RAW_STREAM)
+ 			{
+ 				bool mag_calibrated = true;
+ 				float uncalibrated_m[3] = {0};
+@@ -933,7 +1053,7 @@ void sensor_loop(void)
+ 			}
+ 
+ 			// Update magnetometer mode
+-			if (mag_available && mag_enabled)
++			if (mag_available && mag_enabled && !MAG_RAW_STREAM)
+ 			{
+ 				float gyro_speed = sqrtf(max_gyro_speed_square);
+ 				float mag_target_time = 1.0f / (4 * gyro_speed); // target mag ODR for ~0.25 deg error
+@@ -992,11 +1112,20 @@ void sensor_loop(void)
+ 					connection_write_packet_2();
+ 					send_info = false;
+ 				}
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++				else if (mag_fresh) // orientation with the raw sample of this iteration instead of the acceleration
++				{
++					connection_write_packet_4();
++					last_mag_time = k_uptime_get();
++					mag_stream_packets++;
++				}
++#else
+ 				else if (mag_available && mag_enabled && k_uptime_get() - last_mag_time > 200) // try to send mag data every 200ms
+ 				{
+ 					connection_write_packet_4();
+ 					last_mag_time = k_uptime_get();
+ 				}
++#endif
+ 				else
+ 				{
+ 					connection_write_packet_1();
+@@ -1007,13 +1136,26 @@ void sensor_loop(void)
+ 				connection_write_packet_0();
+ 				send_info = false;
+ 			}
++#if CONFIG_SENSOR_MAG_RAW_STREAM
++			else if (mag_fresh) // nothing else to send: the current orientation with the raw sample
++			{
++				// last_q and last_lin_a are left alone, so this packet does not change when the tracker counts as moving, resting or asleep
++				float q_offset[4];
++				q_multiply(q, q3, q_offset); // quaternion in device orientation, connection will change format from wxyz to xyzw
++				v_rotate(lin_a, q3, lin_a); // linear acceleration in local device frame, no other transformation will be done
++				connection_update_sensor_data(q_offset, lin_a);
++				connection_write_packet_4();
++				last_mag_time = k_uptime_get();
++				mag_stream_packets++;
++			}
++#endif
+ 			else
+ 			{
+ 				connection_clocks_request_stop();
+ 			}
+ 
+ 			// Handle magnetometer calibration
+-			if (mag_available && mag_enabled && last_sensor_mode == SENSOR_SENSOR_MODE_LOW_POWER && sensor_mode == SENSOR_SENSOR_MODE_LOW_POWER)
++			if (mag_available && mag_enabled && !MAG_RAW_STREAM && last_sensor_mode == SENSOR_SENSOR_MODE_LOW_POWER && sensor_mode == SENSOR_SENSOR_MODE_LOW_POWER)
+ 				sensor_request_calibration_mag();
+ 		}
+ 
+diff --git a/src/sensor/sensor.h b/src/sensor/sensor.h
+index 6910201..052d152 100644
+--- a/src/sensor/sensor.h
++++ b/src/sensor/sensor.h
+@@ -28,6 +28,7 @@
+ const char* sensor_get_sensor_imu_name(void);
+ const char* sensor_get_sensor_mag_name(void);
+ const char* sensor_get_sensor_fusion_name(void);
++void sensor_print_mag_status(void);
+ 
+ int sensor_request_scan(bool force);
+ 

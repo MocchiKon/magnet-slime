@@ -1,0 +1,35 @@
+From 6c745bf84e00851083910d2e6c4beaa38bb0a97e Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Wed, 2 Dec 2026 18:05:21 +0100
+Subject: [PATCH 07/13] Add an optional configuration that keeps a resting
+ tracker awake
+
+A tracker left still for 1 to 15 seconds enters the IMU wake up state and
+sends nothing, so the raw magnetometer stream stops as well. A host that
+wants magnetometer samples from a resting tracker can build with this
+file: it disables the short timeout and leaves the 15 minute activity
+timeout.
+
+It is a separate file because it changes when the tracker sleeps, and
+with it the battery life; the default build sleeps exactly as before.
+---
+ conf/keep_awake_at_rest.conf | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+ create mode 100644 conf/keep_awake_at_rest.conf
+
+diff --git a/conf/keep_awake_at_rest.conf b/conf/keep_awake_at_rest.conf
+new file mode 100644
+index 0000000..95dfb6e
+--- /dev/null
++++ b/conf/keep_awake_at_rest.conf
+@@ -0,0 +1,10 @@
++# Optional: keep the tracker awake while it rests, so the raw magnetometer stream
++# (CONFIG_SENSOR_MAG_RAW_STREAM) continues at its rest interval.
++#
++# Without this file the tracker enters the IMU wake up state after 1 to 15 seconds
++# without rotation and sends nothing until it is moved, as the 0.6.9 release does.
++# With it, only the activity timeout is left: 15 minutes without motion.
++# The battery cost is the awake-at-rest current for those 15 minutes each time.
++#
++# Use: west build ... -- -DEXTRA_CONF_FILE=conf/keep_awake_at_rest.conf
++CONFIG_USE_IMU_TIMEOUT=n
