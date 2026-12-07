@@ -26,6 +26,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.roundToLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -72,7 +73,8 @@ class MagnetometerChannelSession(private val appContext: AppContextProvider) {
 			.map { trackerMagStatus(it, detail = it.context.state.value.id in detail) }
 		return MagStatusMessage(
 			globalEnabled = trackersConfig.globalMagEnabled,
-			sensitivity = trackersConfig.magSensitivity.toDouble(),
+			// Stored as a float: 0.55f would read 0.550000011920929
+			sensitivity = (trackersConfig.magSensitivity.toDouble() * 1000).roundToLong() / 1000.0,
 			trackers = trackers,
 		)
 	}

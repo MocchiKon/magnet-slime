@@ -226,8 +226,9 @@ fun trackerMagStatus(tracker: Tracker, detail: Boolean): MagTrackerStatus {
 		},
 		headingCorrectionDeg = if (fused) Math.toDegrees(snapshot.headingCorrection).finiteOrNull(1) else null,
 		driftDegPerMin = if (locks) (Math.toDegrees(snapshot.driftRate) * 60).finiteOrNull(2) else null,
-		fieldStrength = if (fused) snapshot.fieldStrength.finiteOrNull(3) else null,
-		fieldDipDeg = if (fused) Math.toDegrees(snapshot.fieldDip).finiteOrNull(1) else null,
+		// The last sample's field is stale once the fusion is off
+		fieldStrength = if (fused && snapshot.enabled) snapshot.fieldStrength.finiteOrNull(3) else null,
+		fieldDipDeg = if (fused && snapshot.enabled) Math.toDegrees(snapshot.fieldDip).finiteOrNull(1) else null,
 		detail = if (detail && fused) {
 			MagTrackerDetail(
 				bins = snapshot.binCounts.toList(),
