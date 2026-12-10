@@ -16,7 +16,7 @@ $OriginalSendDfu = ${function:Send-IbisDfu}
 
 $Root = Join-Path ([System.IO.Path]::GetTempPath()) ('flash-ibis-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 [void](New-Item -ItemType Directory -Path $Root)
-$DailyImage = Join-Path (Split-Path -Parent $testDir) 'firmware\mag-0.6.9_add3ed9_daily.uf2'
+$DailyImage = Join-Path (Split-Path -Parent $testDir) 'firmware\mag-0.6.9_5ab7735_daily.uf2'
 
 # ---------------------------------------------------------------------------------------
 # Fixtures
@@ -201,7 +201,7 @@ function Get-Backups {
 
 Test-Case 'images: the daily image parses and passes the checks' {
     $u = Read-IbisUf2 $DailyImage
-    Assert-That ($u.Commit -eq 'add3ed9ca45e') "commit $($u.Commit)"
+    Assert-That ($u.Commit -eq '5ab77355d869') "commit $($u.Commit)"
     Assert-That ($u.Version -eq '0.6.9+0') "version $($u.Version)"
     Assert-That $u.RawMagStream 'raw stream string'
     Assert-That $u.ForChrysalis 'chrysalis target'
@@ -279,7 +279,7 @@ Test-Case 'restore: the backup goes back, a new backup is taken, the old one is 
     $first = Join-Path $BR 'AABBCCDDEEFF\2026-12-07_15-00-00'
     $firstHash = Get-IbisSha256 (Join-Path $first 'CURRENT.UF2')
     Reset-Sim
-    $Sim.T.Firmware = 'mag'; $Sim.T.Commit = 'add3ed9ca45e'; $Sim.CurrentFile = $DailyImage
+    $Sim.T.Firmware = 'mag'; $Sim.T.Commit = '5ab77355d869'; $Sim.CurrentFile = $DailyImage
     $Sim.Stamp = '2026-12-07_15-10-00'
     $Sim.Answers.Enqueue('y')
     $code = Invoke-IbisMain -Mode Restore -RestoreFolder $first -Dry $false -BackupRootFolder $BR

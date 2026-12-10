@@ -68,7 +68,7 @@ $ErrorActionPreference = 'Stop'
 # ---------------------------------------------------------------------------------------
 
 $script:IbisScriptPath = $MyInvocation.MyCommand.Path
-$script:IbisDefaultImage = 'mag-0.6.9_add3ed9_daily.uf2'
+$script:IbisDefaultImage = 'mag-0.6.9_5ab7735_daily.uf2'
 $script:IbisTrackerId = 'VID_1209&PID_7692'          # tracker firmware running (console)
 $script:IbisReceiverId = 'VID_1209&PID_7690'         # receiver: never opened
 $script:IbisBootloaderId = 'VID_239A&PID_00B3'       # tracker in bootloader mode

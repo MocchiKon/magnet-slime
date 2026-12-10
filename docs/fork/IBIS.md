@@ -26,7 +26,7 @@ flashes of one tracker its pairing and gyroscope calibration were unchanged. Onl
 
 ## What the firmware changes
 
-It is the 0.6.9 source VYRO built from, plus 13 small patches
+It is the 0.6.9 source VYRO built from, plus 14 small patches
 ([tools/ibis/firmware](../../tools/ibis/firmware/README.md)):
 
 - **The magnetometer is reached.** In 0.6.9 the setup of the IMU's I2C master is a stub, so the
@@ -40,6 +40,11 @@ It is the 0.6.9 source VYRO built from, plus 13 small patches
 - **The tracker's own fusion stays 6-axis**, as in 0.6.9, and the tracker reports its
   magnetometer as present but not in use. That tells the server the samples are raw.
 - **Console:** `info` gains a Magnetometer section, and `magstat` prints the magnetometer state.
+- **The accelerometer's 6-side calibration is repaired.** It fitted nine values to six resting
+  faces, so its cross-axis terms were noise (two runs on one tracker differed by up to 0.008).
+  It now fits the offset and the scale of each axis and leaves the cross-axis terms zero; runs on
+  one tracker agree to 0.0005 g. A calibration made with an older firmware stays stored until
+  `6-side` is run again.
 - Sleep, the button, the LED, the battery reading and the radio protocol are unchanged.
 
 ## Rates, sleep and battery
@@ -69,6 +74,24 @@ see.
   each flashed tracker (SludgeVR then drops its stored mounting once), the acceleration pattern
   above, and at rest a rotation packet every 132 ms where a stock tracker sends none, which can
   upset a "no packet means still" rule. Not tried.
+
+## Calibrating the tracker itself
+
+Two calibrations, over USB, both optional (the flash script never starts them):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\ibis\calibrate-ibis.ps1 Gyro
+powershell -ExecutionPolicy Bypass -File .\tools\ibis\calibrate-ibis.ps1 SixSide
+```
+
+- `Gyro` (console `calibrate`): the gyroscope's zero offset. Leave the tracker switched on for about five minutes,
+  then lay it down at any angle and do not touch it or its cable for about seven seconds.
+- `SixSide` (console `6-side`): the accelerometer. Rest the tracker on each of its six faces, in any order: an even
+  blink means it waits for a still face, a steady light that it records, two quick flashes that
+  the face is done. Once started it runs on the tracker, so the cable can be unplugged.
+
+Both restart the tracker's heading. `calibrate-ibis.ps1 Info` shows the stored values. Calibrate the
+magnetometer after `SixSide`, not before: its fit uses the tracker's tilt.
 
 **Flash one tracker first** and use it for a whole session (tracking, sleep and wake, charging)
 before flashing the others.
@@ -166,12 +189,9 @@ SlimeVR-Tracker-nRF is MIT / Apache-2.0; so are the patches.
 
 ## For the fork owner
 
-State of the trackers on the 0.6.9 receiver (from the project status of 2 December 2026; tracker
-IDs as `info` prints them):
+State of the trackers on the 0.6.9 receiver (10 December 2026; tracker IDs as `info` prints them):
 
 | Tracker | Firmware | Next |
 |---|---|---|
-| 0, 4, 5 | Magnetometer test build `mag-0.6.9_add3ed9_crash-to-bootloader.uf2` | Move to the daily build with the script (same commit, so it notes that; the new backup then holds the test build). Their vendor backups from 2 December are in the Motion_tracker folder, `backups\<address>\CURRENT.UF2`; `-Restore` takes those folders too |
-| 2, 3, 6 | Stock 0.6.9 (the worn ones, kept stock so that SludgeVR keeps working) | Flash once the daily build has proven itself on 0, 4, 5, and if SludgeVR is no longer needed with them (see "Other programs" above) |
-| 7 | Stock 0.6.9, spare, never backed up | Can be flashed; the script makes its first backup |
-| 1 | Stock 0.6.9, the "unreliable" one | Not flashed |
+| 0, 1, 4, 5, 7 | The daily image `mag-0.6.9_5ab7735_daily.uf2`, with the gyroscope and 6-side calibrations done | Use 0, 4 and 5 for a whole session; calibrate the magnetometers again (the tilt changed). 1 is the "unreliable" one |
+| 2, 3, 6 | Stock 0.6.9 (the worn ones) | Stay stock until SludgeVR's worn comparison (its manual test MT-9) is recorded, then flash |

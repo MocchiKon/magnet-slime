@@ -1,0 +1,148 @@
+From 5ab77355d8695e45a3a79cda4669a8801499ac13 Mon Sep 17 00:00:00 2001
+From: MocchiKon <mocchikon@mocchikon>
+Date: Thu, 10 Dec 2026 19:46:54 +0100
+Subject: [PATCH] Fit only offset and scale in the 6-side calibration
+
+Six resting faces give six values; the ellipsoid fit has nine, so its three
+cross-axis terms came from noise and from how the tracker leaned on each face
+(two runs on one tracker differed by up to 0.008). Solve the least squares for
+the offset and the scale of each axis and leave the cross-axis terms zero. The
+scale is now absolute (1 g).
+---
+ src/sensor/calibration.c       |  9 +++-
+ src/sensor/magneto/accel_fit.c | 77 ++++++++++++++++++++++++++++++++++
+ src/sensor/magneto/accel_fit.h |  9 ++++
+ 3 files changed, 94 insertions(+), 1 deletion(-)
+ create mode 100644 src/sensor/magneto/accel_fit.c
+ create mode 100644 src/sensor/magneto/accel_fit.h
+
+diff --git a/src/sensor/calibration.c b/src/sensor/calibration.c
+index 6734481..db18f54 100644
+--- a/src/sensor/calibration.c
++++ b/src/sensor/calibration.c
+@@ -28,6 +28,7 @@
+ 
+ #include "sensors_enum.h"
+ #include "magneto/magneto1_4.h"
++#include "magneto/accel_fit.h"
+ #include "imu/BMI270.h"
+ 
+ #include "calibration.h"
+@@ -750,9 +751,15 @@ int sensor_6_sideBias(float a_inv[][3])
+ 	printk("norm_sum: %.2f, sample_count: %.0f\n", norm_sum, sample_count);
+ #endif
+ 	wait_for_threads(); // TODO: let the data cook or something idk why this has to be here to work
+-	magneto_current_calibration(a_inv, ata, norm_sum, sample_count);
++	int err = accel_fit_offset_scale(a_inv, ata); // six faces do not determine cross-axis terms
+ 	magneto_reset();
+ 
++	if (err)
++	{
++		printk("The fit failed.\n");
++		return -3;
++	}
++
+ 	printk("Calibration is complete.\n");
+ 	return 0;
+ }
+diff --git a/src/sensor/magneto/accel_fit.c b/src/sensor/magneto/accel_fit.c
+new file mode 100644
+index 0000000..c6c0bac
+--- /dev/null
++++ b/src/sensor/magneto/accel_fit.c
+@@ -0,0 +1,77 @@
++#include <math.h>
++
++#include "accel_fit.h"
++
++/*
++ * Six resting faces give six independent measurements of |a| = 1 g. magneto_current_calibration()
++ * fits nine values to them: offset, scale and three cross-axis terms. The cross-axis terms are
++ * then decided by noise and by how the device happened to lean on each face. This fits only
++ * the six values the faces determine:
++ *
++ *   a x^2 + b y^2 + c z^2 + 2 (g x + h y + k z) = 1    (linear least squares)
++ *
++ * The normal equations are rows and columns 0, 1, 2, 6, 7, 8 of ata, and its column 9 (the
++ * constant 1) is the right side.
++ */
++int accel_fit_offset_scale(float BAinv[4][3], const double *ata)
++{
++	static const int term[6] = {0, 1, 2, 6, 7, 8};
++	static double m[6][7]; // static: the calibration thread has a small stack
++
++	for (int i = 0; i < 6; i++)
++	{
++		for (int j = 0; j < 6; j++)
++			m[i][j] = ata[term[i] * 10 + term[j]];
++		m[i][6] = ata[term[i] * 10 + 9];
++	}
++
++	double count = ata[9 * 10 + 9];
++	if (!(count > 0))
++		return -1;
++
++	// Gauss-Jordan elimination with partial pivoting
++	for (int col = 0; col < 6; col++)
++	{
++		int pivot = col;
++		for (int i = col + 1; i < 6; i++)
++			if (fabs(m[i][col]) > fabs(m[pivot][col]))
++				pivot = i;
++		if (!(fabs(m[pivot][col]) > 1e-3 * count)) // about 0.3 for six faces; also catches NaN
++			return -1;
++		for (int j = 0; j < 7; j++)
++		{
++			double t = m[col][j];
++			m[col][j] = m[pivot][j];
++			m[pivot][j] = t;
++		}
++		for (int i = 0; i < 6; i++)
++		{
++			if (i == col)
++				continue;
++			double f = m[i][col] / m[col][col];
++			for (int j = col; j < 7; j++)
++				m[i][j] -= f * m[col][j];
++		}
++	}
++
++	double p[6];
++	for (int i = 0; i < 6; i++)
++		p[i] = m[i][6] / m[i][i];
++
++	// Complete the squares: a (x - x0)^2 + b (y - y0)^2 + c (z - z0)^2 = r
++	double r = 1;
++	for (int i = 0; i < 3; i++)
++	{
++		if (!(p[i] > 0))
++			return -1;
++		r += p[i + 3] * p[i + 3] / p[i];
++	}
++
++	for (int i = 0; i < 3; i++)
++	{
++		BAinv[0][i] = (float)(-p[i + 3] / p[i]);
++		for (int j = 0; j < 3; j++)
++			BAinv[i + 1][j] = i == j ? (float)sqrt(p[i] / r) : 0;
++	}
++	return 0;
++}
+diff --git a/src/sensor/magneto/accel_fit.h b/src/sensor/magneto/accel_fit.h
+new file mode 100644
+index 0000000..282ff10
+--- /dev/null
++++ b/src/sensor/magneto/accel_fit.h
+@@ -0,0 +1,9 @@
++#ifndef SLIMENRF_ACCEL_FIT
++#define SLIMENRF_ACCEL_FIT
++
++// Offset and per-axis scale of an accelerometer at rest (|a| = 1 g), from the sums of magneto_sample().
++// BAinv: offset in row 0, then the (diagonal) matrix, as apply_BAinv() takes it. Not reentrant.
++// Returns 0, or -1 (BAinv untouched) if the samples do not determine the six values.
++int accel_fit_offset_scale(float BAinv[4][3], const double *ata);
++
++#endif
+-- 
+2.56.1.windows.1
+
