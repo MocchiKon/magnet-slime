@@ -58,28 +58,22 @@ relative to the IMU (axis order, signs, small rotations), c the hard iron. So no
 table is needed, and the field's inclination (dip) comes out of the fit.
 
 - Samples are binned by the direction of "up" in the sensor frame (26 directions), 20 per bin,
-  so that hours in one orientation cannot crowd out the others.
-- Samples are stored with the corrected orientation, which neither drifts nor jumps when the
-  tracker's fusion restarts, so samples hours apart still agree. None are taken while a restart is
-  being checked. Before the first calibration (nothing corrects the drift yet) they expire after
-  10 minutes and a suspected restart clears them.
-- **Automatic**: while the fusion runs, samples are collected during normal use. Without a
-  calibration a fit is tried every 2 s once 45 % of the orientation range is covered. With one, a
-  new fit replaces it every 20 s only if it explains the samples clearly better (fit error under
-  6.5 % and a 30 % smaller strength-and-inclination error). Replacements carry a heading offset
-  that keeps the heading where the previous calibration had it.
-- **Guided** (the tracker page's **Calibrate** button): `TrackerMagnetometer.startGuidedCalibration()`
-  collects samples from scratch (also in a disturbed field, and the automatic calibration pauses)
-  and refits them every 2 s as a preview: fit error, and whether the fit is sane. It runs until
-  the user ends it (**Done**, `finishGuidedCalibration()`) or all 26 orientations are covered,
-  and both end it the same way: a fit made at that moment is saved when it is sane (succeeded),
-  otherwise nothing changes and the reason is kept (failed: too few orientations, orientations too
-  alike, fit error too high, field too distorted, near a magnetic pole). **Cancel** stops it and
-  keeps what was collected for the automatic calibration. A **safety timeout** stops a
-  calibration nobody ends after 15 minutes of samples (`GUIDED_TIMEOUT`) without saving anything:
-  even a sane preview is dropped, and so are the samples, so the automatic calibration starts over.
-  It only starts while the fusion runs for the tracker. Its outcome (succeeded, failed, cancelled,
-  timed out, interrupted by switching the fusion off) is kept for the user interface.
+  so that one orientation cannot crowd out the others.
+- Samples are collected only during a **guided calibration** (the tracker page's **Calibrate**
+  button) and stored with the corrected orientation, which neither drifts nor jumps when the
+  tracker's fusion restarts. None are taken while a restart is being checked. There is no
+  automatic sample collection or background replacement.
+- **Guided** (`TrackerMagnetometer.startGuidedCalibration()`) collects samples from scratch (also
+  in a disturbed field) and refits them every 2 s as a preview: fit error, and whether the fit is
+  sane. It runs until the user ends it (**Done**, `finishGuidedCalibration()`) or all 26
+  orientations are covered, and both end it the same way: a fit made at that moment is saved when
+  it is sane (succeeded), otherwise nothing changes and the reason is kept (failed: too few
+  orientations, orientations too alike, fit error too high, field too distorted, near a magnetic
+  pole). **Cancel** stops it without saving. A **safety timeout** stops a calibration nobody ends
+  after 15 minutes of samples (`GUIDED_TIMEOUT`) without saving anything: even a sane preview is
+  dropped, and so are the samples. It only starts while the fusion runs for the tracker. Its
+  outcome (succeeded, failed, cancelled, timed out, interrupted by switching the fusion off) is
+  kept for the user interface.
 - Sanity limits: fit error under 15 %, soft-iron stretch under 2.5x, inclination under 85
   degrees (near the magnetic poles the horizontal field is too weak for a heading).
 - Stored per tracker in `devices.json` (`magCalibration`).
@@ -157,8 +151,7 @@ to change.
    direction (upside down, on each side, figure eights). The sphere shows which orientations still
    need samples: bring each dot to the top, under the arrow. **Done** is enabled once the samples
    give a sane calibration; press it when the fit error is low (a few percent), usually within a
-   minute. With all 26 orientations covered the calibration ends by itself. Wearing the trackers
-   also calibrates them over time.
+   minute. With all 26 orientations covered the calibration ends by itself.
 4. Do your usual full reset. From then on the heading holds; resets are only needed for mounting.
 
 The home page shows each tracker's magnetometer state next to its status (see
@@ -173,7 +166,7 @@ Measured on a Ryzen 7 7800X3D (JRE 25), by the fusion alone:
 |---|---|---|
 | Rotation packet (speed, restart check, correction) | ~0.08 us | every rotation packet (up to ~165/s per tracker) |
 | Magnetometer sample (binning, filter) | ~0.5 us | every sample (~55/s moving) |
-| Calibration fit (520 samples, 15x15 eigen-decomposition) | ~0.11 ms | every 20 s per tracker (2 s while uncalibrated or during a guided calibration) |
+| Calibration fit (520 samples, 15x15 eigen-decomposition) | ~0.11 ms | every 2 s per tracker during a guided calibration |
 | Memory | under 100 KB | per tracker |
 
 For 10 trackers that is under 0.5 ms of CPU per second. The server's existing per-packet work is
@@ -196,8 +189,8 @@ not grow, but the magnetometer reads and the magnetometer itself draw current (e
   without the magnetometer, but not drift free.
 - **Absolute north is not used**: the correction is anchored per server session, so a full reset
   is still needed after starting the server, as always.
-- **First calibration takes orientation variety.** A tracker worn on a leg only sees a few
-  orientations: turn it in hand once, or the automatic calibration may take a long time.
+- **First calibration takes orientation variety.** Each tracker needs a guided calibration turned
+  in hand away from metal, speakers and phones before its magnetometer is used.
 - **Near the magnetic poles** (inclination over 85 degrees) calibration is refused.
 - **The user interface needs this fork's GUI and server together.** The GUI of an official
   release shows none of it (the toggles still work); this fork's GUI with an official server shows
@@ -224,7 +217,7 @@ channel client) and `gui/app/src/components/magnetometer/`.
 - **Home page** (cards and table): next to each IMU tracker's status, a compass and the
   magnetometer state: **None** (no magnetometer), **Off** (off for the tracker or globally),
   **On tracker** (the tracker fuses it itself, for example BNO08x), **Waiting** (no samples yet),
-  **Not calibrated** with the orientation coverage, **Calibrating** with the progress,
+  **Not calibrated**, **Calibrating** with the progress,
   **Acquiring** (calibrated, waiting for a clean field), **OK** (green: the magnetometer holds the
   heading) and **Disturbed** (orange: the heading follows the gyro and the learnt drift). Greyed out
   while the tracker is disconnected.
@@ -238,16 +231,16 @@ channel client) and `gui/app/src/components/magnetometer/`.
   filled), **Done** (enabled once the samples give a sane calibration) and **Cancel**. When it
   ends, the sphere stays with the result: **Calibration saved** (with the fit error),
   **Calibration failed** (with the reason) or **Stopped**, and **Close** and **Recalibrate**.
-  **Clear calibration** asks first; the tracker then collects samples from scratch, without a
-  heading jump.
+  **Clear calibration** asks first; the tracker then stays uncalibrated until you run a guided
+  calibration again, without a heading jump.
 - **Settings > Trackers > Magnetometer**: **Anti-disturbance sensitivity** (see [Tuning](#tuning)).
 - **Tracking checklist**, two steps:
   - **Calibrate the magnetometers**, after "Calibrate your trackers": applies while the global
     setting is on and a connected tracker has its magnetometer fused by the server and turned on;
     lists those still without a calibration, each with **Calibrate**, which opens the tracker's
-    page and starts the guided calibration there. Shown done once all are calibrated (by a guided
-    calibration or by wearing them). Trackers that fuse the magnetometer themselves calibrate it
-    themselves and are not listed; disconnected trackers neither.
+    page and starts the guided calibration there. Shown done once all are calibrated. Trackers
+    that fuse the magnetometer themselves calibrate it themselves and are not listed; disconnected
+    trackers neither.
   - **Turn on the magnetometer**, before Stay Aligned: while **Use magnetometer on all IMU
     trackers that support it** is off and a tracker has a magnetometer. **Turn on** switches the
     setting on (the same request as the toggle). Shown only while the setting is off.
@@ -285,7 +278,7 @@ Server to GUI:
    "state": "LOCKED",                        // NONE OFF ON_TRACKER WAITING UNCALIBRATED CALIBRATING ACQUIRING LOCKED DISTURBED
    "offReason": null,                        // GLOBAL or TRACKER when OFF
    "serverFused": true, "allowed": true,     // raw-streaming firmware; the tracker's own toggle
-   "coverage": 0.62,                         // automatic calibration: full at 18 of the 26 orientations
+   "coverage": 0.62,                         // guided calibration sample coverage (full at 18 of 26 orientations)
    "calibrationProgress": 0.73,              // orientations covered out of the 26
    "guided": "NONE",                         // NONE RUNNING SUCCEEDED FAILED CANCELLED TIMED_OUT INTERRUPTED
    "guidedElapsed": 0.0,

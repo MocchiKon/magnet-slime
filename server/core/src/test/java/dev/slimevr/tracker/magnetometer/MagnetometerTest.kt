@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private fun deg(rad: Double) = Math.toDegrees(rad)
@@ -107,25 +108,70 @@ class MagnetometerTest {
 		assertNull(calibrator.fit())
 	}
 
-	/** A tracker the user turns in hand until it is calibrated, then wears. */
+	/** A tracker calibrated with the guided calibration, then worn. */
 	private fun calibratedRunner(seed: Int, drift: Double = 2.0): SimulationRunner {
 		val sim = SimulatedTracker(seed = seed, driftDegPerMin = drift)
 		val runner = SimulationRunner(sim, TrackerMagnetometer())
 		runner.fusion.setEnabled(true)
-		runner.run(120.0)
+		assertTrue(runner.fusion.startGuidedCalibration())
+		runner.run(60.0)
+		if (runner.fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING) {
+			assertNotNull(runner.fusion.finishGuidedCalibration()?.calibration)
+		}
+		assertNotNull(runner.fusion.status.calibration)
+		runner.run(5.0)
 		assertEquals(HostMagPhase.LOCKED, runner.fusion.status.phase)
 		return runner
 	}
 
 	@Test
-	fun automaticCalibrationLocksWithoutJump() {
+	fun doesNotCalibrateAutomatically() {
 		val sim = SimulatedTracker(seed = 5)
 		val fusion = TrackerMagnetometer()
 		fusion.setEnabled(true)
 		val runner = SimulationRunner(sim, fusion)
+		runner.run(180.0)
+		assertEquals(HostMagPhase.UNCALIBRATED, fusion.status.phase)
+		assertNull(fusion.status.calibration)
+		assertEquals(0f, fusion.status.calibrationProgress)
+		assertEquals(0, fusion.snapshot().sampleCount)
+		assertEquals(0.0, fusion.headingCorrection)
+	}
+
+	@Test
+	fun existingCalibrationIsNotReplacedAutomatically() {
+		val sim = SimulatedTracker(seed = 11, driftDegPerMin = 0.0)
+		val calibrator = MagCalibrator()
+		repeat(20_000) {
+			sim.step(0.01)
+			if (it % 2 == 0) calibrator.add(sim.truth.toMat3d(), Vec3d.of(sim.rawMagnetometer()), 0.5, sim.time)
+		}
+		val good = assertNotNull(calibrator.fit())
+		val poor = good.copy(offset = listOf(good.offset[0] + 0.3, good.offset[1] - 0.2, good.offset[2]), headingOffset = 0.4)
+		val fusion = TrackerMagnetometer(initialCalibration = poor)
+		fusion.setEnabled(true)
+		SimulationRunner(SimulatedTracker(seed = 11), fusion).run(120.0)
+		assertSame(poor, fusion.status.calibration)
+		assertEquals(0, fusion.snapshot().sampleCount)
+	}
+
+	@Test
+	fun guidedCalibrationLocksWithoutJump() {
+		val sim = SimulatedTracker(seed = 5)
+		val fusion = TrackerMagnetometer()
+		fusion.setEnabled(true)
+		val runner = SimulationRunner(sim, fusion)
+		assertTrue(fusion.startGuidedCalibration())
+		while (fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING && fusion.snapshot().guidedFit?.ok != true) {
+			runner.run(1.0)
+			assertTrue(sim.time < 120.0, "no sane fit")
+		}
+		if (fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING) {
+			assertNotNull(fusion.finishGuidedCalibration()?.calibration)
+		}
 		var lockedAt = -1.0
 		var correctionAtLock = Double.NaN
-		runner.run(120.0) {
+		runner.run(10.0) {
 			if (lockedAt < 0 && fusion.status.phase == HostMagPhase.LOCKED) {
 				lockedAt = sim.time
 				correctionAtLock = fusion.headingCorrection
@@ -217,7 +263,13 @@ class MagnetometerTest {
 		val sim = SimulatedTracker(seed = 14, motionSpeed = 2.5)
 		val runner = SimulationRunner(sim, TrackerMagnetometer())
 		runner.fusion.setEnabled(true)
-		runner.run(120.0)
+		assertTrue(runner.fusion.startGuidedCalibration())
+		runner.run(60.0)
+		if (runner.fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING) {
+			assertNotNull(runner.fusion.finishGuidedCalibration()?.calibration)
+		}
+		runner.run(5.0)
+		assertEquals(HostMagPhase.LOCKED, runner.fusion.status.phase)
 		val start = runner.headingError
 		var worst = 0.0
 		repeat(20) {
@@ -229,16 +281,20 @@ class MagnetometerTest {
 	}
 
 	@Test
-	fun restartDuringFirstCalibrationDoesNotSpoilIt() {
+	fun restartDuringGuidedCalibrationDoesNotSpoilIt() {
 		val sim = SimulatedTracker(seed = 15)
 		val fusion = TrackerMagnetometer()
 		fusion.setEnabled(true)
 		val runner = SimulationRunner(sim, fusion)
+		assertTrue(fusion.startGuidedCalibration())
 		runner.run(15.0)
-		// The tracker reboots while it is still being turned for its first calibration
+		// The tracker reboots while it is still being turned for its guided calibration
 		runner.silence(0.3)
 		sim.headingOffset += Math.toRadians(90.0)
 		runner.run(120.0)
+		if (fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING) {
+			assertNotNull(fusion.finishGuidedCalibration()?.calibration)
+		}
 		val cal = assertNotNull(fusion.status.calibration)
 		assertTrue(cal.residual < 0.05, "residual ${cal.residual}")
 		assertEquals(66.0, deg(cal.dip), 1.0)
@@ -264,24 +320,6 @@ class MagnetometerTest {
 		val after = runner.fusion.correct(runner.tracker.reported)
 		assertTrue(deg(TrackerMagnetometer.angleBetween(before, after)) < 0.5)
 		assertEquals(HostMagPhase.OFF, runner.fusion.status.phase)
-	}
-
-	@Test
-	fun replacementKeepsHeadingContinuous() {
-		val sim = SimulatedTracker(seed = 11, driftDegPerMin = 0.0)
-		val calibrator = MagCalibrator()
-		repeat(20_000) {
-			sim.step(0.01)
-			if (it % 2 == 0) calibrator.add(sim.truth.toMat3d(), Vec3d.of(sim.rawMagnetometer()), 0.5, sim.time)
-		}
-		val good = assertNotNull(calibrator.fit())
-		// A poor calibration (wrong hard iron) is replaced, with an offset that keeps its heading
-		val poor = good.copy(offset = listOf(good.offset[0] + 0.3, good.offset[1] - 0.2, good.offset[2]), headingOffset = 0.4)
-		val replacement = assertNotNull(calibrator.proposeReplacement(poor))
-		val offset = assertNotNull(calibrator.headingOffsetBetween(poor, good))
-		assertEquals(offset, replacement.headingOffset, 1e-9)
-		// The good one is not replaced by an equally good fit
-		assertNull(calibrator.proposeReplacement(good))
 	}
 
 	@Test

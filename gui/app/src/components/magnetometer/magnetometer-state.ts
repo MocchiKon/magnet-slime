@@ -27,7 +27,7 @@ export const magStateFillClass: Record<MagUiState, string> = {
   DISTURBED: 'fill-orange-400',
 };
 
-/** Fluent id of the short label of a state (variables: progress, 0..1). */
+/** Fluent id of the short label of a state (variable `progress` 0..100 is used for CALIBRATING). */
 export const magStateLabelId: Record<MagUiState, string> = {
   NONE: 'magnetometer-state-none',
   OFF: 'magnetometer-state-off',

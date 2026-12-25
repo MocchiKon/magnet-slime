@@ -132,7 +132,7 @@ class MagnetometerChannelTest {
 		assertTrue(session.trackerStatus(1).serverFused)
 		assertTrue(!session.trackerStatus(2).serverFused)
 
-		// Samples arrive: no calibration yet, the coverage grows
+		// Samples arrive: no calibration yet
 		raw.dispatchImuSample(rotation = Quaternion.IDENTITY, magnetometer = Vector3(100f, 200f, 300f))
 		assertEquals(MagUiState.UNCALIBRATED, session.trackerStatus(1).state)
 		assertNull(session.trackerStatus(1).detail)

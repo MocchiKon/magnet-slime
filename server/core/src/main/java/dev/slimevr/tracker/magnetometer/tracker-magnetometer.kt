@@ -17,7 +17,7 @@ enum class HostMagPhase {
 	/** Enabled, but no magnetometer sample has arrived yet. */
 	WAITING_FOR_DATA,
 
-	/** No calibration yet: samples are being collected, a fit is tried as orientations add up. */
+	/** No calibration yet: run a guided calibration from the tracker page. */
 	UNCALIBRATED,
 
 	/** Guided calibration: the user turns the tracker in every direction. */
@@ -127,10 +127,8 @@ class MagnetometerSnapshot(
  * ([onMagnetometer]). It returns the orientation with the heading corrected: the drift about the
  * vertical is removed, so yaw resets are rarely needed.
  *
- * - Calibration is automatic: samples are collected during normal use and a fit is made once
- *   enough orientations are covered, then replaced when a clearly better one appears. A guided
- *   calibration ([startGuidedCalibration], ended by [finishGuidedCalibration]) only makes this
- *   quicker.
+ * - Calibration is manual only: run a guided calibration ([startGuidedCalibration], ended by
+ *   [finishGuidedCalibration]). There is no automatic sample collection or background replacement.
  * - The corrected output is continuous: when the heading is first taken, the correction starts at
  *   zero, so turning the feature on or finishing a calibration never makes a tracker jump.
  * - A restart of the tracker's own fusion (its heading restarts from zero) is detected from the
@@ -153,7 +151,6 @@ class TrackerMagnetometer(
 	private var guidedResult = GuidedCalibrationResult.NONE
 	private var guidedFit: MagFit? = null
 	private var lastGuidedFitTime = Double.NEGATIVE_INFINITY
-	private var lastFitTime = Double.NEGATIVE_INFINITY
 	private var revision = 0L
 
 	// Orientation stream
@@ -359,11 +356,13 @@ class TrackerMagnetometer(
 		// A change-driven stream sends no orientation while the tracker is still
 		val speed = if (time - lastSensorTime > STILL_AFTER) 0.0 else angularSpeed
 
-		// Calibration samples are kept in the corrected frame, which does not drift and stays
-		// continuous across restarts of the tracker's fusion, so samples hours apart still agree
-		val usable = guided || filter.state != MagHeadingFilter.State.DISTURBED
-		if (usable && !filter.unsettled) calibrator.add(yawMatrix(correction) * rotation, sample, speed, time)
-		updateCalibration(time)
+		// Calibration samples are collected only during a guided calibration, kept in the
+		// corrected frame so they do not drift and stay continuous across restarts of the tracker's
+		// fusion.
+		if (guided) {
+			if (!filter.unsettled) calibrator.add(yawMatrix(correction) * rotation, sample, speed, time)
+			updateGuidedCalibration(time)
+		}
 		filter.update(rotation, sample, speed, dt, temperature?.toDouble() ?: Double.NaN)
 		if (filter.initialized && anchor == null) {
 			// First heading after (re)acquisition: anchor it to the correction already applied
@@ -372,38 +371,22 @@ class TrackerMagnetometer(
 		statusIfChanged()
 	}
 
-	private fun updateCalibration(time: Double) {
-		if (guided) {
-			if (guidedStart.isNaN()) guidedStart = time
-			when {
-				// Nothing left to collect: ends as if the user pressed Done
-				calibrator.coveredBins() >= MagCalibrator.BIN_COUNT -> finishGuided()
+	private fun updateGuidedCalibration(time: Double) {
+		if (guidedStart.isNaN()) guidedStart = time
+		when {
+			// Nothing left to collect: ends as if the user pressed Done
+			calibrator.coveredBins() >= MagCalibrator.BIN_COUNT -> finishGuided()
 
-				time - guidedStart > GUIDED_TIMEOUT -> {
-					// Forgotten: nothing of it is saved, not even later by the automatic calibration
-					stopGuided(GuidedCalibrationResult.TIMED_OUT)
-					calibrator.clear()
-				}
-
-				time - lastGuidedFitTime >= GUIDED_FIT_INTERVAL -> {
-					lastGuidedFitTime = time
-					guidedFit = calibrator.tryFit()
-				}
+			time - guidedStart > GUIDED_TIMEOUT -> {
+				// Forgotten: nothing of it is saved
+				stopGuided(GuidedCalibrationResult.TIMED_OUT)
+				calibrator.clear()
 			}
-			return
-		}
-		val current = filter.calibration
-		// Without a calibration nothing removes the drift from the samples: keep only recent ones
-		if (current == null) calibrator.dropOlderThan(time - UNCALIBRATED_MAX_AGE)
-		val interval = if (current == null) FIT_INTERVAL_UNCALIBRATED else FIT_INTERVAL
-		if (time - lastFitTime < interval) return
-		lastFitTime = time
-		val replacement = calibrator.proposeReplacement(current) ?: return
-		if (current == null) {
-			anchor = null
-			filter.setCalibration(replacement)
-		} else {
-			filter.updateCalibration(replacement)
+
+			time - lastGuidedFitTime >= GUIDED_FIT_INTERVAL -> {
+				lastGuidedFitTime = time
+				guidedFit = calibrator.tryFit()
+			}
 		}
 	}
 
@@ -457,7 +440,7 @@ class TrackerMagnetometer(
 		val progress = when {
 			guided -> calibrator.coveredBins().toFloat() / MagCalibrator.BIN_COUNT
 			filter.calibration != null -> 1f
-			else -> calibrator.coverage().toFloat()
+			else -> 0f
 		}
 		return HostMagStatus(phase, filter.calibration, progress, revision)
 	}
@@ -504,18 +487,12 @@ class TrackerMagnetometer(
 		/** ...beyond it a sample counts as one of a 50 Hz stream. */
 		const val NOMINAL_DT = 0.02
 
-		/** Age limit of calibration samples while there is no calibration, s. */
-		const val UNCALIBRATED_MAX_AGE = 600.0
-
-		const val FIT_INTERVAL_UNCALIBRATED = 2.0
-		const val FIT_INTERVAL = 20.0
-
 		/** How often a running guided calibration refits its samples for the preview, s. */
 		const val GUIDED_FIT_INTERVAL = 2.0
 
 		/**
-		 * Safety limit of a guided calibration nobody ends, s of samples (15 min). Meanwhile the
-		 * automatic calibration is paused and samples are taken even in a disturbed field.
+		 * Safety limit of a guided calibration nobody ends, s of samples (15 min). Meanwhile
+		 * samples are taken even in a disturbed field.
 		 */
 		const val GUIDED_TIMEOUT = 900.0
 

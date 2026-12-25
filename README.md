@@ -12,10 +12,10 @@ fork is maintained on its own and brought up to newer upstream releases from tim
 - **Heading drift removal.** For trackers whose firmware sends raw magnetometer samples but only
   fuses gyro and accelerometer, the server estimates the heading of the earth's field and corrects
   the tracker's drifting heading with it. Yaw resets are needed far less often.
-- **Automatic magnetometer calibration.** Gain, soft iron, hard iron and how the magnetometer chip
-  is mounted relative to the IMU are fitted from the IMU orientation. No per-board axis tables:
-  any tracker that streams raw samples next to its orientation works. Calibrations are stored per
-  tracker and improved during use.
+- **Manual guided magnetometer calibration.** Gain, soft iron, hard iron and how the magnetometer chip
+  is mounted relative to the IMU are fitted from the IMU orientation during a guided calibration.
+  No per-board axis tables: any tracker that streams raw samples next to its orientation works.
+  Calibrations are stored per tracker and are not replaced automatically.
 - **Disturbance rejection ("anti-mag").** Samples whose field strength, inclination or heading do
   not fit (a phone next to a tracker, speakers, metal furniture) are rejected or weighted down.
   The learnt gyro drift keeps the heading meanwhile.
@@ -46,7 +46,7 @@ How it works, its limits and how to test it: [docs/fork/MAGNETOMETER.md](docs/fo
 | DIY firmware tool (builds official firmware on SlimeVR's server) | In the settings | Hidden |
 
 Performance cost: under 0.1 us per rotation packet and about 0.5 us per magnetometer sample
-(measured), plus a 0.1 ms calibration refit every 20 s per tracker.
+(measured), plus a 0.1 ms fit every 2 s only while running a guided calibration.
 
 ## What trackers need
 

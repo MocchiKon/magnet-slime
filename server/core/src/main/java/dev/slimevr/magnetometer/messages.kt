@@ -43,7 +43,7 @@ enum class MagUiState {
 	/** The server fuses it, but no magnetometer sample has arrived yet. */
 	WAITING,
 
-	/** Collecting samples for a first calibration. */
+	/** Not calibrated yet: run a guided calibration from the tracker page. */
 	UNCALIBRATED,
 
 	/** Guided calibration running. */
@@ -117,7 +117,7 @@ data class MagTrackerStatus(
 	val serverFused: Boolean,
 	/** The tracker's own magnetometer toggle. */
 	val allowed: Boolean,
-	/** Orientation coverage of the collected samples, 0..1. */
+	/** Orientation coverage of the collected guided calibration samples, 0..1. */
 	val coverage: Double,
 	/** Progress of a guided calibration, 0..1: the orientations covered out of the 26. */
 	val calibrationProgress: Double,

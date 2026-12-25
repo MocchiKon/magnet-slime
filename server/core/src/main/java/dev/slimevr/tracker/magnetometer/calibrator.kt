@@ -3,10 +3,8 @@ package dev.slimevr.tracker.magnetometer
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Why the collected samples give no sane calibration. */
@@ -78,13 +76,6 @@ internal class MagCalibrator {
 		while (samples.size > PER_BIN) samples.removeFirst()
 	}
 
-	/** Forgets samples taken before [time]. */
-	fun dropOlderThan(time: Double) {
-		for (samples in bins) {
-			while (samples.isNotEmpty() && samples.first().time < time) samples.removeFirst()
-		}
-	}
-
 	fun clear() {
 		bins.forEach { it.clear() }
 		lastAdded.fill(Double.NEGATIVE_INFINITY)
@@ -112,57 +103,6 @@ internal class MagCalibrator {
 		return tryFitSamples(samples().map { it.rotation to it.raw })
 	}
 
-	/**
-	 * A new calibration to use instead of [current]: any sane fit when there is none, otherwise
-	 * only one that clearly explains the samples better, with the heading offset that keeps the
-	 * heading continuous.
-	 *
-	 * The fits are compared on the field strength and inclination, which do not depend on the
-	 * IMU heading. The IMU heading drifts while the samples are collected (they can be hours
-	 * apart), so the fit residual itself, measured in that drifting frame, would favour fits that
-	 * bend to absorb the drift.
-	 */
-	fun proposeReplacement(current: MagCalibration?): MagCalibration? {
-		val candidate = fit() ?: return null
-		if (current == null) return candidate
-		if (candidate.residual >= MAX_REPLACING_RESIDUAL) return null
-		val currentError = yawFreeError(current) ?: return null
-		val candidateError = yawFreeError(candidate) ?: return null
-		if (candidateError >= REPLACING_RATIO * currentError) return null
-		val offset = headingOffsetBetween(current, candidate) ?: return null
-		return candidate.copy(headingOffset = offset)
-	}
-
-	/** RMS over the samples of the field strength error and the inclination error. */
-	fun yawFreeError(cal: MagCalibration): Double? {
-		val all = samples()
-		if (all.size < MIN_SAMPLES) return null
-		var sum = 0.0
-		for (s in all) {
-			val v = cal.apply(s.raw)
-			val n = v.norm()
-			if (n < 1e-9) return null
-			val upInSensor = s.rotation.tTimes(Vec3d.UP)
-			val dip = asin((-upInSensor.dot(v) / n).coerceIn(-1.0, 1.0))
-			sum += (n - 1) * (n - 1) + (dip - cal.dip) * (dip - cal.dip)
-		}
-		return sqrt(sum / all.size)
-	}
-
-	/** The heading offset for [to] that makes it read, on average over the samples, what [from] reads. */
-	fun headingOffsetBetween(from: MagCalibration, to: MagCalibration): Double? {
-		val all = samples()
-		if (all.size < MIN_SAMPLES) return null
-		var sn = 0.0
-		var cs = 0.0
-		for (s in all) {
-			val d = headingOf(s.rotation * from.apply(s.raw)) + from.headingOffset - headingOf(s.rotation * to.apply(s.raw))
-			sn += sin(d)
-			cs += cos(d)
-		}
-		return atan2(sn, cs)
-	}
-
 	companion object {
 		const val BIN_COUNT = 26
 		const val PER_BIN = 20
@@ -172,12 +112,6 @@ internal class MagCalibrator {
 		const val MAX_ANGULAR_SPEED = 3.0
 		const val MIN_SAMPLES = 30
 		const val MIN_COVERAGE_TO_FIT = 0.45
-
-		/** A replacement must fit at least this well (good fits are around 0.05)... */
-		const val MAX_REPLACING_RESIDUAL = 0.065
-
-		/** ...and cut the yaw-free error of the current calibration by this factor. */
-		const val REPLACING_RATIO = 0.7
 
 		// Sanity limits of a fit
 		const val MAX_RESIDUAL = 0.15

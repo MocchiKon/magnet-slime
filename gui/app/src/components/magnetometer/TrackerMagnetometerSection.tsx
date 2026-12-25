@@ -371,10 +371,7 @@ function ServerFusionInfo({ mag }: { mag: MagTrackerStatus }) {
             }}
           />
         ) : (
-          <Value
-            id="tracker-settings-magnetometer-calibration-none"
-            vars={{ coverage: mag.coverage * 100 }}
-          />
+          <Value id="tracker-settings-magnetometer-calibration-none" />
         )}
       </InfoRow>
       <InfoRow labelId="tracker-settings-magnetometer-drift">
@@ -472,12 +469,11 @@ export function TrackerMagnetometerSection({
                     : 'text-background-40'
                 }
                 id={magStateLabelId[mag.state]}
-                vars={{
-                  progress:
-                    (mag.state === 'CALIBRATING'
-                      ? mag.calibrationProgress
-                      : mag.coverage) * 100,
-                }}
+                vars={
+                  mag.state === 'CALIBRATING'
+                    ? { progress: mag.calibrationProgress * 100 }
+                    : undefined
+                }
               />
               {descriptionId && (
                 <Localized

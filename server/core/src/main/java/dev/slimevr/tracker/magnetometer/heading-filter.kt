@@ -225,19 +225,6 @@ internal class MagHeadingFilter(settings: MagHeadingSettings = MagHeadingSetting
 		reset()
 	}
 
-	/**
-	 * Uses a calibration that replaces the current one. Its heading offset keeps the heading
-	 * continuous, so the filter state stays.
-	 */
-	fun updateCalibration(cal: MagCalibration) {
-		if (!cal.isUsable) return
-		if (initialized && calibration != null) {
-			calibration = cal
-		} else {
-			setCalibration(cal)
-		}
-	}
-
 	fun reset() {
 		state = if (calibration != null) State.ACQUIRING else State.UNCALIBRATED
 		initialized = false

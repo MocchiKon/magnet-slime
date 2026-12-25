@@ -16,7 +16,13 @@ class MagnetometerControlTest {
 	private fun calibratedRunner(seed: Int): SimulationRunner {
 		val runner = SimulationRunner(SimulatedTracker(seed = seed), TrackerMagnetometer())
 		runner.fusion.setEnabled(true)
-		runner.run(120.0)
+		assertTrue(runner.fusion.startGuidedCalibration())
+		runner.run(60.0)
+		if (runner.fusion.snapshot().guidedResult == GuidedCalibrationResult.RUNNING) {
+			assertNotNull(runner.fusion.finishGuidedCalibration()?.calibration)
+		}
+		assertNotNull(runner.fusion.status.calibration)
+		runner.run(5.0)
 		assertEquals(HostMagPhase.LOCKED, runner.fusion.status.phase)
 		return runner
 	}
@@ -240,9 +246,9 @@ class MagnetometerControlTest {
 		val stopped = assertNotNull(atTimeout)
 		assertEquals(HostMagPhase.UNCALIBRATED, stopped.status.phase)
 		assertNull(stopped.status.calibration)
-		// Its samples are discarded: the automatic calibration starts over
+		// Its samples are discarded
 		assertEquals(0, stopped.sampleCount)
-		assertTrue(fusion.snapshot().sampleCount < before.sampleCount)
+		assertEquals(0, fusion.snapshot().sampleCount)
 		assertNull(fusion.status.calibration)
 		assertEquals(GuidedCalibrationResult.TIMED_OUT, fusion.snapshot().guidedResult)
 		assertNull(fusion.finishGuidedCalibration())
@@ -279,6 +285,7 @@ class MagnetometerControlTest {
 		val sim = SimulatedTracker(seed = 26)
 		val fusion = TrackerMagnetometer()
 		fusion.setEnabled(true)
+		assertTrue(fusion.startGuidedCalibration())
 		SimulationRunner(sim, fusion).run(20.0)
 		val snapshot = fusion.snapshot()
 		assertEquals(MagCalibrator.BIN_COUNT, snapshot.binCounts.size)

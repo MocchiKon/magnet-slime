@@ -23,8 +23,6 @@ export function MagnetometerIndicator({
   if (!mag) return null;
 
   const state = mag.state;
-  const progress =
-    state === 'CALIBRATING' ? mag.calibrationProgress : mag.coverage;
 
   return (
     <div className="flex items-center gap-1.5 text-background-30 min-w-0">
@@ -39,7 +37,11 @@ export function MagnetometerIndicator({
         color={inactive ? 'text-background-40' : magStateTextClass[state]}
         whitespace="whitespace-nowrap"
         id={magStateLabelId[state]}
-        vars={{ progress: progress * 100 }}
+        vars={
+          state === 'CALIBRATING'
+            ? { progress: mag.calibrationProgress * 100 }
+            : undefined
+        }
       />
     </div>
   );

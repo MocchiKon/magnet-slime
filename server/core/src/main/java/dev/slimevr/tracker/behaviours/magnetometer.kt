@@ -66,17 +66,13 @@ class TrackerMagnetometerBehaviour(private val settings: Settings) : TrackerBeha
 						logPhase(receiver, state, unreportedDisturbances)
 						unreportedDisturbances = 0
 					}
-				} else if (now.calibration == null && now.phase == HostMagPhase.UNCALIBRATED) {
-					AppLogger.tracker.info("Magnetometer of ${label(state)}: ${progressQuarter(now) * 25} % of the orientations covered")
 				}
 			}
 			.launchIn(receiver.context.scope)
 	}
 
-	private fun progressQuarter(status: HostMagStatus) = (status.calibrationProgress * 4).toInt().coerceIn(0, 4)
-
-	/** What is worth a log line: phase, calibration, and calibration progress in quarters. */
-	private fun logKey(status: HostMagStatus) = Triple(status.phase, System.identityHashCode(status.calibration), progressQuarter(status))
+	/** What is worth a log line: phase and calibration. */
+	private fun logKey(status: HostMagStatus) = Pair(status.phase, System.identityHashCode(status.calibration))
 
 	private suspend fun logPhase(receiver: Tracker, state: TrackerState, skipped: Int) {
 		val detail = when (state.hostMag.phase) {
@@ -85,7 +81,7 @@ class TrackerMagnetometerBehaviour(private val settings: Settings) : TrackerBeha
 				Math.toDegrees(receiver.magnetometer.driftRate) * 60,
 			)
 
-			HostMagPhase.UNCALIBRATED -> ", turn the tracker slowly in every direction to calibrate it"
+			HostMagPhase.UNCALIBRATED -> ", calibrate it from its tracker page"
 
 			else -> ""
 		}
